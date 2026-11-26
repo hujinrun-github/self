@@ -86,7 +86,7 @@ func TestSitemapExcludesNonPublicContent(t *testing.T) {
 	if !strings.Contains(text, "https://example.com/zh/projects/live") {
 		t.Fatalf("live project missing: %s", text)
 	}
-	for _, forbidden := range []string{"future", "draft", "archived", "admin/preview", "https://example.com/projects/live"} {
+	for _, forbidden := range []string{"future", "draft", "archived", "admin/preview", "https://example.com/projects/live", "https://example.com/en</loc>", "https://example.com/ja</loc>"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("sitemap contains %q: %s", forbidden, text)
 		}

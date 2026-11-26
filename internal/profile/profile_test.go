@@ -621,3 +621,28 @@ func socialLinkTranslationSourceVersion(t *testing.T, repo *Repository, linkID i
 	}
 	return version
 }
+
+func TestPublicProfileSEOUsesReviewedLocaleAndAdvertisesOnlyCurrentTranslations(t *testing.T) {
+	repo, _ := newProfileTestServer(t)
+	seedProfile(t, repo, ProfileInput{Name: "Ada", Headline: "Engineer", SEOTitle: "Ada engineering", SEODescription: "Backend systems"})
+	if _, err := repo.db.ExecContext(t.Context(), `
+		INSERT INTO profile_translations (profile_id, locale, translation_status, source_version, name, headline, summary, bio, seo_title, seo_description, updated_at)
+		SELECT 1, 'en', 'reviewed', translation_source_version, 'Ada EN', 'Engineer EN', '', '', 'Custom English title', 'Custom English description', now() FROM profile WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.db.ExecContext(t.Context(), `
+		INSERT INTO profile_translations (profile_id, locale, translation_status, source_version, name, headline, summary, bio, updated_at)
+		SELECT 1, 'ja', 'ai_draft', translation_source_version, 'Draft JA', '', '', '', now() FROM profile WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	person, meta, err := repo.GetPublicByLocale(t.Context(), i18n.LocaleJA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.ResolvedLocale != "en" || person.SEOTitle != "Custom English title" || person.SEODescription != "Custom English description" {
+		t.Fatalf("unexpected localized SEO: %+v %+v", person, meta)
+	}
+	if len(person.AvailableLocales) != 2 || person.AvailableLocales[0] != "zh" || person.AvailableLocales[1] != "en" {
+		t.Fatalf("unexpected available locales: %v", person.AvailableLocales)
+	}
+}

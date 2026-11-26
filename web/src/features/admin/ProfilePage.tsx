@@ -30,6 +30,9 @@ type LocalizedSocialLink = {
 };
 
 type ProfileForm = {
+  seo_title: string;
+  seo_description: string;
+  og_image_media_id: number | null;
   avatarMediaID: string;
   bio: string;
   email: string;
@@ -40,6 +43,8 @@ type ProfileForm = {
 };
 
 type ProfileTranslation = {
+  seo_title: string;
+  seo_description: string;
   bio: string;
   etag: string | null;
   exists: boolean;
@@ -57,6 +62,9 @@ type ProfileResponse = Omit<ProfileForm, "avatarMediaID"> & {
 };
 
 const emptyProfile: ProfileForm = {
+  seo_title: "",
+  seo_description: "",
+  og_image_media_id: null,
   avatarMediaID: "",
   bio: "",
   email: "",
@@ -67,6 +75,8 @@ const emptyProfile: ProfileForm = {
 };
 
 const emptyTranslation = (): ProfileTranslation => ({
+  seo_title: "",
+  seo_description: "",
   bio: "",
   etag: null,
   exists: false,
@@ -164,6 +174,8 @@ export function ProfilePage() {
       await apiFetch(`/api/admin/profile/translations/${locale}`, {
         body: JSON.stringify({
           bio: translation.bio,
+          seo_title: translation.seo_title,
+          seo_description: translation.seo_description,
           headline: translation.headline,
           name: translation.name,
           social_links: translation.social_links.map((link) => ({
@@ -406,6 +418,12 @@ export function ProfilePage() {
             />
           </section>
 
+          <section className={styles.formSection}>
+            <h2>首页搜索展示</h2>
+            <Field label="搜索标题" helpText="留空时使用姓名、一句话介绍和作品集名称。" onChange={(value) => setProfile({ ...profile, seo_title: value })} value={profile.seo_title} />
+            <Field label="搜索描述" helpText="用自然的语句介绍你的专业方向和作品。留空时使用摘要。" onChange={(value) => setProfile({ ...profile, seo_description: value })} textarea value={profile.seo_description} />
+          </section>
+
           <SocialLinksEditor
             links={profile.social_links}
             onChange={(links) => setProfile({ ...profile, social_links: links })}
@@ -490,6 +508,12 @@ function ProfileTranslationEditor({
       </section>
 
       <section className={styles.formSection}>
+        <h2>首页搜索展示</h2>
+        <Field label="搜索标题" onChange={(value) => update("seo_title", value)} value={translation.seo_title} />
+        <Field label="搜索描述" onChange={(value) => update("seo_description", value)} textarea value={translation.seo_description} />
+      </section>
+
+      <section className={styles.formSection}>
         <div className={styles.sectionHeader}>
           <div>
             <h2>辅助语言社交链接</h2>
@@ -522,6 +546,9 @@ async function loadProfile() {
 function profileFormFromResponse(body: ProfileResponse): ProfileForm {
   return {
     ...emptyProfile,
+    seo_title: body.seo_title ?? "",
+    seo_description: body.seo_description ?? "",
+    og_image_media_id: body.og_image_media_id ?? null,
     bio: body.bio ?? "",
     email: body.email ?? "",
     headline: body.headline ?? "",
@@ -563,6 +590,8 @@ function profileTranslationsFrom(body: ProfileResponse): Record<TranslationLocal
   for (const locale of ["en", "ja"] as const satisfies readonly TranslationLocale[]) {
     const translation = body.translations?.[locale];
     next[locale] = {
+      seo_title: typeof translation?.seo_title === "string" ? translation.seo_title : "",
+      seo_description: typeof translation?.seo_description === "string" ? translation.seo_description : "",
       bio: typeof translation?.bio === "string" ? translation.bio : "",
       etag: typeof translation?.etag === "string" ? translation.etag : null,
       exists: translation?.exists === true,

@@ -3,6 +3,7 @@ package site
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"html"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"portfolio/internal/i18n"
+	"portfolio/internal/profile"
 	"portfolio/internal/storage"
 )
 
@@ -21,12 +24,15 @@ type SEOConfig struct {
 }
 
 type PageMeta struct {
-	Title       string
-	Description string
-	Canonical   string
-	Image       string
-	Robots      string
-	Alternates  []AlternateMeta
+	Title          string
+	Description    string
+	Canonical      string
+	Image          string
+	Robots         string
+	Alternates     []AlternateMeta
+	Language       string
+	SiteName       string
+	StructuredData any
 }
 
 type AlternateMeta struct {
@@ -40,16 +46,34 @@ func InjectMeta(indexHTML string, meta PageMeta) string {
 	canonical := html.EscapeString(safeAbsoluteURL(meta.Canonical))
 	image := html.EscapeString(safeAbsoluteURL(meta.Image))
 	output := strings.Replace(indexHTML, "<title></title>", "<title>"+title+"</title>", 1)
+	if meta.Language != "" {
+		output = strings.Replace(output, `<html lang="en">`, `<html lang="`+html.EscapeString(meta.Language)+`">`, 1)
+	}
 	tags := []string{
 		`<meta name="description" content="` + description + `">`,
 		`<link rel="canonical" href="` + canonical + `">`,
 		`<meta property="og:title" content="` + title + `">`,
 		`<meta property="og:description" content="` + description + `">`,
 		`<meta property="og:url" content="` + canonical + `">`,
-		`<meta name="twitter:card" content="summary_large_image">`,
+		`<meta property="og:type" content="website">`,
+		`<meta name="twitter:title" content="` + title + `">`,
+		`<meta name="twitter:description" content="` + description + `">`,
 	}
 	if image != "" {
-		tags = append(tags, `<meta property="og:image" content="`+image+`">`)
+		tags = append(tags, `<meta name="twitter:card" content="summary_large_image">`, `<meta property="og:image" content="`+image+`">`, `<meta name="twitter:image" content="`+image+`">`)
+	} else {
+		tags = append(tags, `<meta name="twitter:card" content="summary">`)
+	}
+	if meta.SiteName != "" {
+		tags = append(tags, `<meta property="og:site_name" content="`+html.EscapeString(meta.SiteName)+`">`)
+	}
+	if locale := map[string]string{"zh": "zh_CN", "en": "en_US", "ja": "ja_JP"}[meta.Language]; locale != "" {
+		tags = append(tags, `<meta property="og:locale" content="`+locale+`">`)
+	}
+	if meta.StructuredData != nil {
+		if data, err := json.Marshal(meta.StructuredData); err == nil {
+			tags = append(tags, `<script type="application/ld+json" id="public-structured-data">`+string(data)+`</script>`)
+		}
 	}
 	if robots := html.EscapeString(strings.TrimSpace(meta.Robots)); robots != "" {
 		tags = append(tags, `<meta name="robots" content="`+robots+`">`)
@@ -67,9 +91,12 @@ func InjectMeta(indexHTML string, meta PageMeta) string {
 
 func RouteMeta(routePath string, cfg SEOConfig) PageMeta {
 	canonicalPath := normalizedPublicPath(routePath)
-	_, leaf := splitLocaleRoute(canonicalPath)
+	locale, leaf := splitLocaleRoute(canonicalPath)
 	title := cfg.SiteName
 	robots := ""
+	if leaf == "/admin" || strings.HasPrefix(leaf, "/admin/") || strings.HasPrefix(canonicalPath, "/admin") {
+		robots = "noindex, nofollow"
+	}
 	if leaf == "/journal" || strings.HasPrefix(leaf, "/journal/") {
 		title = "Journal | " + cfg.SiteName
 		robots = "noindex, nofollow"
@@ -90,20 +117,28 @@ func RouteMeta(routePath string, cfg SEOConfig) PageMeta {
 		Canonical:   strings.TrimRight(cfg.PublicBaseURL, "/") + canonicalPath,
 		Alternates:  routeAlternates(canonicalPath, cfg.PublicBaseURL),
 		Robots:      robots,
+		Language:    locale,
 	}
 }
 
 func GenerateSitemap(ctx context.Context, database *sql.DB, publicBaseURL string, now time.Time) ([]byte, error) {
 	base := strings.TrimRight(publicBaseURL, "/")
 	urls := []sitemapURL{}
+	profileRepo := profile.NewRepository(database)
+	publicProfile, _, err := profileRepo.GetPublicByLocale(ctx, i18n.LocaleZH)
+	if err != nil {
+		return nil, err
+	}
 	for _, locale := range []string{"zh", "en", "ja"} {
 		urls = append(urls,
-			sitemapURL{Loc: base + "/" + locale},
-			sitemapURL{Loc: base + "/" + locale + "/bio"},
 			sitemapURL{Loc: base + "/" + locale + "/writing"},
 			sitemapURL{Loc: base + "/" + locale + "/projects"},
-			sitemapURL{Loc: base + "/" + locale + "/contact"},
 		)
+	}
+	for _, locale := range publicProfile.AvailableLocales {
+		for _, leaf := range []string{"", "/bio", "/contact"} {
+			urls = append(urls, sitemapURL{Loc: base + "/" + locale + leaf})
+		}
 	}
 	for _, entry := range []struct {
 		table  string
@@ -136,7 +171,7 @@ func GenerateSitemap(ctx context.Context, database *sql.DB, publicBaseURL string
 }
 
 func RobotsTxt(publicBaseURL string) string {
-	return "User-agent: *\nAllow: /\nSitemap: " + strings.TrimRight(publicBaseURL, "/") + "/sitemap.xml\n"
+	return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin/\nSitemap: " + strings.TrimRight(publicBaseURL, "/") + "/sitemap.xml\n"
 }
 
 func publicSlugs(ctx context.Context, database *sql.DB, table string, now time.Time) ([]string, error) {
@@ -283,7 +318,7 @@ func safeAbsoluteURL(value string) string {
 		return ""
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 		return ""
 	}
 	parsed.Path = path.Clean("/" + strings.TrimPrefix(parsed.Path, "/"))

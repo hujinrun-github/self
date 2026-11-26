@@ -165,7 +165,7 @@ func main() {
 		assetsHandler:  http.StripPrefix("/", http.FileServer(http.Dir(distDir))),
 		faviconHandler: http.FileServer(http.Dir(filepath.Join("web", "dist"))),
 		spaHandler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			serveIndex(w, req, indexHTML, cfg)
+			servePublicIndex(w, req, indexHTML, cfg, profileRepo, homeRepo)
 		}),
 	})
 

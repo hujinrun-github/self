@@ -5,6 +5,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { apiFetch } from "../../lib/api";
 import { JournalHomeSection } from "../journal/JournalHomeSection";
 import { usePublicPageMeta } from "./head";
+import { homeSEO, readHomeBootstrap } from "./homeSEO";
 import { type Locale, coerceLocale, publicLocaleCopy, withLocale, withLocaleQuery } from "./locale";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { PublicLayout } from "./PublicLayout";
@@ -43,6 +44,10 @@ type HomePayload = {
 
 type ProfilePreviewPayload = {
   avatar_media_id?: number | null;
+  og_image_media_id?: number | null;
+  seo_title?: string;
+  seo_description?: string;
+  available_locales?: string[];
   requested_locale?: string;
   resolved_locale?: string;
   fallback_from?: string;
@@ -71,16 +76,17 @@ const emptyProfilePayload: ProfilePreviewPayload = {
 };
 
 export function HomePage() {
-  const [home, setHome] = useState<HomePayload>(emptyHomePayload);
-  const [profile, setProfile] = useState<ProfilePreviewPayload>(emptyProfilePayload);
   const { locale: localeParam } = useParams();
   const location = useLocation();
   const locale = coerceLocale(localeParam);
+  const [home, setHome] = useState<HomePayload>(() => readHomeBootstrap<{ home: HomePayload }>(locale)?.home ?? emptyHomePayload);
+  const [profile, setProfile] = useState<ProfilePreviewPayload>(() => readHomeBootstrap<{ profile: ProfilePreviewPayload }>(locale)?.profile ?? emptyProfilePayload);
+  const seo = homeSEO(profile, locale);
   const copy = publicLocaleCopy(locale);
   const design = designCopy(locale);
   const displayName = textOrFallback(profile.name, copy.portfolio);
   const displayHeadline = textOrFallback(profile.headline, copy.placeholderHeadline);
-  const displaySummary = textOrFallback(profile.summary, copy.placeholderSummary);
+  const displaySummary = textOrFallback(profile.summary, profile.name ? seo.summary : copy.placeholderSummary);
 
   useEffect(() => {
     let active = true;
@@ -92,8 +98,8 @@ export function HomePage() {
       if (!active) {
         return;
       }
-      setHome(homeResult.status === "fulfilled" ? homeResult.value : emptyHomePayload);
-      setProfile(profileResult.status === "fulfilled" ? profileResult.value : emptyProfilePayload);
+      if (homeResult.status === "fulfilled") setHome(homeResult.value);
+      if (profileResult.status === "fulfilled") setProfile(profileResult.value);
     });
 
     return () => {
@@ -102,14 +108,10 @@ export function HomePage() {
   }, [locale]);
 
   usePublicPageMeta({
-    alternates: (["zh", "en", "ja"] as const).map((targetLocale) => ({
-      href: withLocale(targetLocale, "/"),
-      hreflang: targetLocale,
-    })),
-    canonicalPath: location.pathname,
-    description: displaySummary,
+    ...seo,
+    canonicalPath: profile.resolved_locale ? seo.canonicalPath : location.pathname,
+    description: profile.name ? seo.description : displaySummary,
     robots: home.fallback_from || profile.fallback_from ? "noindex, follow" : "",
-    title: `${displayName} | ${copy.portfolio}`,
   });
 
   const experiences = experienceEntries(home.experiences, locale);

@@ -78,13 +78,17 @@ type ProfileAdminDTO struct {
 }
 
 type ProfilePublicDTO struct {
-	Name          string          `json:"name"`
-	Headline      string          `json:"headline"`
-	Summary       string          `json:"summary"`
-	Bio           string          `json:"bio"`
-	AvatarMediaID *int64          `json:"avatar_media_id"`
-	Email         string          `json:"email"`
-	SocialLinks   []SocialLinkDTO `json:"social_links"`
+	Name             string          `json:"name"`
+	Headline         string          `json:"headline"`
+	Summary          string          `json:"summary"`
+	Bio              string          `json:"bio"`
+	AvatarMediaID    *int64          `json:"avatar_media_id"`
+	Email            string          `json:"email"`
+	SocialLinks      []SocialLinkDTO `json:"social_links"`
+	SEOTitle         string          `json:"seo_title,omitempty"`
+	SEODescription   string          `json:"seo_description,omitempty"`
+	OGImageMediaID   *int64          `json:"og_image_media_id,omitempty"`
+	AvailableLocales []string        `json:"available_locales"`
 }
 
 func NewRepository(database *sql.DB) *Repository {
@@ -271,12 +275,19 @@ func (r *Repository) GetPublicByLocale(ctx context.Context, locale i18n.Locale) 
 		return ProfilePublicDTO{}, content.LocaleMeta{}, err
 	}
 	sourceProfile := ProfilePublicDTO{
-		Name:          admin.Name,
-		Headline:      admin.Headline,
-		Summary:       admin.Summary,
-		Bio:           admin.Bio,
-		AvatarMediaID: admin.AvatarMediaID,
-		Email:         admin.Email,
+		Name:           admin.Name,
+		Headline:       admin.Headline,
+		Summary:        admin.Summary,
+		Bio:            admin.Bio,
+		AvatarMediaID:  admin.AvatarMediaID,
+		Email:          admin.Email,
+		SEOTitle:       admin.SEOTitle,
+		SEODescription: admin.SEODescription,
+		OGImageMediaID: admin.OGImageMediaID,
+	}
+	sourceProfile.AvailableLocales, err = r.publicLocales(ctx)
+	if err != nil {
+		return ProfilePublicDTO{}, content.LocaleMeta{}, err
 	}
 	if locale == i18n.LocaleZH {
 		links, err := r.getSocialLinks(ctx)
@@ -306,6 +317,8 @@ func (r *Repository) GetPublicByLocale(ctx context.Context, locale i18n.Locale) 
 		sourceProfile.Headline = translation.Headline
 		sourceProfile.Summary = translation.Summary
 		sourceProfile.Bio = translation.Bio
+		sourceProfile.SEOTitle = translation.SEOTitle
+		sourceProfile.SEODescription = translation.SEODescription
 		sourceProfile.SocialLinks = links
 		return sourceProfile, content.LocaleMetaFor(locale, candidate), nil
 	}
@@ -358,22 +371,45 @@ func (r *Repository) getSocialLinks(ctx context.Context) ([]SocialLinkDTO, error
 }
 
 type profileTranslation struct {
-	Name     string
-	Headline string
-	Summary  string
-	Bio      string
+	Name           string
+	Headline       string
+	Summary        string
+	Bio            string
+	SEOTitle       string
+	SEODescription string
+}
+
+func (r *Repository) publicLocales(ctx context.Context) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT locale FROM profile_translations
+		WHERE profile_id = 1 AND translation_status = 'reviewed'
+		  AND source_version = (SELECT translation_source_version FROM profile WHERE id = 1)
+		ORDER BY locale`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	locales := []string{"zh"}
+	for rows.Next() {
+		var locale string
+		if err := rows.Scan(&locale); err != nil {
+			return nil, err
+		}
+		locales = append(locales, locale)
+	}
+	return locales, rows.Err()
 }
 
 func (r *Repository) getProfileTranslation(ctx context.Context, locale i18n.Locale) (profileTranslation, bool, error) {
 	var translation profileTranslation
 	err := r.db.QueryRowContext(ctx, `
-		SELECT name, headline, summary, bio
+		SELECT name, headline, summary, bio, COALESCE(seo_title, ''), COALESCE(seo_description, '')
 		FROM profile_translations
 		WHERE profile_id = $1
 		  AND locale = $2
 		  AND translation_status = 'reviewed'
 		  AND source_version = (SELECT translation_source_version FROM profile WHERE id = $1)
-	`, int64(1), locale).Scan(&translation.Name, &translation.Headline, &translation.Summary, &translation.Bio)
+	`, int64(1), locale).Scan(&translation.Name, &translation.Headline, &translation.Summary, &translation.Bio, &translation.SEOTitle, &translation.SEODescription)
 	if errors.Is(err, sql.ErrNoRows) {
 		return profileTranslation{}, false, nil
 	}
