@@ -17,6 +17,7 @@ export function message(error: unknown) {
     "File must be at most 100 MB": "文件最大为 100 MB，请选择较小的文件。",
     "Image must be at most 20 MB": "图片最大为 20 MB，请选择较小的图片。",
     "Audio must be at most 30 MB; video at most 100 MB": "语音最大为 30 MB，视频最大为 100 MB，请选择较小的文件。",
+    "Remove all active diary entries before deleting this notebook": "这本日记仍有未删除的记录，请检查其他日期或搜索条件。",
     "Remove all entries, including trash, before deleting this notebook": "这本日记仍有记录，暂时不能删除。你可以将它归档。",
   };
   return translations[error.message] ?? error.message;

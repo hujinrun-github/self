@@ -212,6 +212,12 @@ func (s *Service) createDiaryEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	// Lock the notebook before its assets, matching notebook deletion's order.
+	var found int64
+	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 AND kind=$2 FOR KEY SHARE`, e.NotebookID, s.namespace()).Scan(&found); err != nil {
+		dbError(w, err)
+		return
+	}
 	if err = normalizeDiaryAttachments(r.Context(), tx, e.NotebookID, e.Attachments); err != nil {
 		bad(w, err.Error())
 		return

@@ -215,18 +215,34 @@ func (s *Service) deleteNotebook(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	id := idParam(r, "id")
 	var found int64
-	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 FOR UPDATE`, id).Scan(&found); err != nil {
+	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 AND kind=$2 FOR UPDATE`, id, s.namespace()).Scan(&found); err != nil {
 		dbError(w, err)
 		return
 	}
 	var count int
-	if err = tx.QueryRowContext(r.Context(), `SELECT (SELECT count(*) FROM journal_entries WHERE notebook_id=$1)+(SELECT count(*) FROM diary_entries WHERE notebook_id=$1)`, id).Scan(&count); err != nil {
+	query := `SELECT (SELECT count(*) FROM journal_entries WHERE notebook_id=$1)+(SELECT count(*) FROM diary_entries WHERE notebook_id=$1`
+	if s.diary {
+		// Diaries have no trash UI. Deleting an empty diary notebook also purges
+		// its already-deleted records; canvas trash retains its existing policy.
+		query += ` AND deleted_at IS NULL`
+	}
+	if err = tx.QueryRowContext(r.Context(), query+`)`, id).Scan(&count); err != nil {
 		internal(w)
 		return
 	}
 	if count > 0 {
-		writeError(w, 409, "notebook_not_empty", "Remove all entries, including trash, before deleting this notebook")
+		message := "Remove all entries, including trash, before deleting this notebook"
+		if s.diary {
+			message = "Remove all active diary entries before deleting this notebook"
+		}
+		writeError(w, 409, "notebook_not_empty", message)
 		return
+	}
+	if s.diary {
+		if _, err = tx.ExecContext(r.Context(), `DELETE FROM diary_entries WHERE notebook_id=$1 AND deleted_at IS NOT NULL`, id); err != nil {
+			internal(w)
+			return
+		}
 	}
 	if err = s.audit(r, tx, id, "deleted"); err != nil {
 		internal(w)
