@@ -214,7 +214,10 @@ main() {
   fi
 
   if ! run_minio_preflight_if_needed; then
-    if [[ "$release_type" != "app-only" ]] || ! use_running_minio_configuration; then
+    # A database migration must not force unrelated, unverified storage settings
+    # onto an already healthy service. Only the running service's MinIO fields
+    # may be reused, and they must pass the same signed preflight below.
+    if ! use_running_minio_configuration; then
       echo "MinIO preflight failed; deployment stopped before changing the runtime environment" >&2
       return 1
     fi

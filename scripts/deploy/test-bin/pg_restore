@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if [[ "${1:-}" == "--version" ]]; then
+  printf 'pg_restore (PostgreSQL) %s\n' "${MOCK_PG_RESTORE_VERSION:-16.10}"
+  exit 0
+fi
+if [[ -n "${TRACE_FILE:-}" ]]; then
+  printf 'pg_restore %s\n' "$*" >>"$TRACE_FILE"
+fi
+cat >/dev/null
+exit "${MOCK_PG_RESTORE_EXIT:-0}"

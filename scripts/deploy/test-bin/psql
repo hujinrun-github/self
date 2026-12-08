@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if [[ -n "${TRACE_FILE:-}" ]]; then
+  printf 'psql %s\n' "$*" >>"$TRACE_FILE"
+fi
+printf '%s\n' "${MOCK_SERVER_VERSION_NUM:-160000}"
+exit "${MOCK_PSQL_EXIT:-0}"

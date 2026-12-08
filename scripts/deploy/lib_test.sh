@@ -186,6 +186,47 @@ test_schema_backup_maps_deploy_host_for_host_pg_dump() {
   rm -rf "$backup_dir" "$trace_file"
 }
 
+test_old_host_clients_use_matching_container_and_validate_custom_backup() {
+  local backup_dir trace_file
+  backup_dir="$(mktemp -d)"
+  trace_file="$(mktemp)"
+
+  PATH="$SCRIPT_DIR/test-bin:$ORIGINAL_PATH" TRACE_FILE="$trace_file" DRY_RUN=0 \
+  MOCK_SERVER_VERSION_NUM=180004 MOCK_PG_DUMP_VERSION=14.23 MOCK_PG_RESTORE_VERSION=14.23 \
+  PORTFOLIO_DATABASE_URL="postgres://portfolio:never-log-this-password@host.docker.internal:19588/portfolio" \
+    run_full_backup "$backup_dir" deadbeef
+
+  grep -F 'postgres:18-alpine pg_dump -Fc' "$trace_file" >/dev/null || fail "server 18 requires a compatible dump client"
+  grep -F 'postgres:18-alpine pg_restore --list' "$trace_file" >/dev/null || fail "custom backup must be validated with the matching restore client"
+  [[ "$(find "$backup_dir" -name '*-full.dump' | wc -l | tr -d ' ')" == 1 ]] || fail "expected one validated custom backup"
+  [[ -z "$(find "$backup_dir" -type f ! -perm 0600)" ]] || fail "private database backup must be owner-readable only"
+  [[ -z "$(find "$backup_dir" -name '*.partial')" ]] || fail "validated backup should be atomically finalized"
+  if grep -F 'never-log-this-password' "$trace_file"; then fail "backup traces must not expose passwords"; fi
+  rm -rf "$backup_dir" "$trace_file"
+}
+
+test_old_restore_client_does_not_accept_new_host_dump() {
+  local strategy
+  strategy="$(
+    PATH="$SCRIPT_DIR/test-bin:$ORIGINAL_PATH" \
+    MOCK_SERVER_VERSION_NUM=180004 MOCK_PG_DUMP_VERSION=18.4 MOCK_PG_RESTORE_VERSION=14.23 \
+    DB_HOST=host.docker.internal DB_PORT=19588 DB_USER=portfolio DB_PASSWORD=secret DB_NAME=portfolio \
+      require_pg_dump_or_container_fallback
+  )"
+  assert_eq "$strategy" postgres:18-alpine "restore client must also be compatible before choosing host backup"
+}
+
+test_new_host_clients_can_back_up_older_server() {
+  local strategy
+  strategy="$(
+    PATH="$SCRIPT_DIR/test-bin:$ORIGINAL_PATH" \
+    MOCK_SERVER_VERSION_NUM=160010 MOCK_PG_DUMP_VERSION=18.4 MOCK_PG_RESTORE_VERSION=18.4 \
+    DB_HOST=host.docker.internal DB_PORT=19588 DB_USER=portfolio DB_PASSWORD=secret DB_NAME=portfolio \
+      require_pg_dump_or_container_fallback
+  )"
+  assert_eq "$strategy" host "newer compatible host dump/restore pair should remain usable"
+}
+
 test_compose_supports_wait_detects_flag() {
   PATH="$SCRIPT_DIR/test-bin:$ORIGINAL_PATH" \
   TRACE_FILE="$(mktemp)" \
@@ -227,6 +268,9 @@ main() {
   test_render_env_file_normalizes_deploy_host_endpoints_for_containers
   test_schema_backup_maps_host_docker_internal_for_host_pg_dump
   test_schema_backup_maps_deploy_host_for_host_pg_dump
+  test_old_host_clients_use_matching_container_and_validate_custom_backup
+  test_old_restore_client_does_not_accept_new_host_dump
+  test_new_host_clients_can_back_up_older_server
   test_compose_supports_wait_detects_flag
   test_assert_port_owner_ok_allows_existing_portfolio_app
   test_assert_port_owner_ok_rejects_foreign_listener

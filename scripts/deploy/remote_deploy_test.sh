@@ -70,6 +70,11 @@ run_remote_deploy() {
     MOCK_DOCKER_INSPECT_IMAGE="${MOCK_DOCKER_INSPECT_IMAGE:-sha256:previous-image}" \
     MOCK_DOCKER_INSPECT_CONFIG_IMAGE="${MOCK_DOCKER_INSPECT_CONFIG_IMAGE:-self-portfolio-app:latest}" \
     MOCK_PG_DUMP_EXIT="${MOCK_PG_DUMP_EXIT:-0}" \
+    MOCK_PG_RESTORE_EXIT="${MOCK_PG_RESTORE_EXIT:-0}" \
+    MOCK_PG_DUMP_VERSION="${MOCK_PG_DUMP_VERSION:-16.10}" \
+    MOCK_PG_RESTORE_VERSION="${MOCK_PG_RESTORE_VERSION:-16.10}" \
+    MOCK_SERVER_VERSION_NUM="${MOCK_SERVER_VERSION_NUM:-160000}" \
+    MOCK_PSQL_EXIT="${MOCK_PSQL_EXIT:-0}" \
     MOCK_SS_OUTPUT="${MOCK_SS_OUTPUT:-}" \
     MOCK_GIT_HEAD="${MOCK_GIT_HEAD:-current-sha}" \
       bash "$SCRIPT_DIR/remote-deploy.sh"
@@ -128,6 +133,27 @@ test_backup_failure_exits_before_build_or_cutover() {
   fi
   grep -Fxq "OLD_ENV=1" "$app_dir/.env" || fail "backup failure should restore the old environment"
   [[ "$output" != *"Container portfolio-app Stopping"* ]] || fail "backup failure output should not stop service"
+}
+
+test_unreadable_container_backup_exits_before_build_or_cutover() {
+  local app_dir trace_file output
+  app_dir="$(mktemp -d)"
+  trace_file="$(mktemp)"
+  printf 'OLD_ENV=1\n' > "$app_dir/.env"
+  if output="$(DRY_RUN=0 MOCK_SERVER_VERSION_NUM=180004 MOCK_PG_DUMP_VERSION=14.23 \
+    MOCK_PG_RESTORE_VERSION=14.23 MOCK_PG_RESTORE_EXIT=1 \
+    run_remote_deploy "$app_dir" "$trace_file" 2>&1)"; then
+    fail "expected unreadable custom backup to stop deploy"
+  fi
+  assert_trace_contains "$trace_file" 'postgres:18-alpine pg_dump -Fc'
+  assert_trace_contains "$trace_file" 'postgres:18-alpine pg_restore --list'
+  [[ "$output" == *"restore inventory validation"* ]] || fail "archive validation failure should be explained"
+  grep -Fxq 'OLD_ENV=1' "$app_dir/.env" || fail "invalid backup should restore the old environment"
+  if grep -Fq 'docker compose build' "$trace_file" || grep -Fq 'docker compose up -d' "$trace_file"; then
+    fail "invalid backup must not build or cut over containers"
+  fi
+  [[ -z "$(find "$app_dir/runtime/backups" -name '*-full.dump' -o -name '*.partial')" ]] || fail "unreadable custom backup must not be published"
+  if grep -Fq 'secret' "$trace_file"; then fail "container backup must not leak credentials into trace"; fi
 }
 
 test_cutover_failure_rolls_back_previous_image() {
@@ -243,6 +269,52 @@ test_app_only_release_revalidates_running_minio_after_pipeline_failure() {
   fi
 }
 
+test_migration_release_revalidates_running_minio_before_compatible_backups() {
+  local app_dir trace_file output preflight_line backup_line validation_line build_line
+  app_dir="$(mktemp -d)"
+  trace_file="$(mktemp)"
+  mkdir -p "$app_dir/runtime"
+  printf 'OLD_ENV=1\n' > "$app_dir/.env"
+
+  output="$(DRY_RUN=0 RELEASE_TYPE=migration PORTFOLIO_MEDIA_BLOB_BACKEND=hybrid \
+    MOCK_MINIO_REJECT_BUCKET=portfolio-media MOCK_SERVER_VERSION_NUM=180004 \
+    MOCK_PG_DUMP_VERSION=14.23 MOCK_PG_RESTORE_VERSION=14.23 \
+    run_remote_deploy "$app_dir" "$trace_file" 2>&1)"
+
+  [[ "$output" == *"Using the verified MinIO configuration"* ]] || fail "migration should reuse only verified running storage"
+  [[ "$(grep -c 'minio preflight' "$trace_file")" == 2 ]] || fail "migration must authenticate both candidate storage configurations"
+  grep -Fxq 'MINIO_BUCKET=running-bucket' "$app_dir/.env" || fail "expected authenticated running bucket"
+  grep -Fxq 'DATABASE_URL=postgres://portfolio_app:secret@host.docker.internal:19588/portfolio?sslmode=disable' "$app_dir/.env" || fail "storage fallback must not override database configuration"
+  preflight_line="$(grep -nF 'minio preflight' "$trace_file" | tail -n1 | cut -d: -f1)"
+  backup_line="$(line_number "$trace_file" 'postgres:18-alpine pg_dump --schema-only')"
+  validation_line="$(line_number "$trace_file" 'postgres:18-alpine pg_restore --list')"
+  build_line="$(line_number "$trace_file" 'docker compose build')"
+  [[ "$preflight_line" -lt "$backup_line" ]] || fail "verified storage preflight must precede migration backups"
+  [[ "$validation_line" -lt "$build_line" ]] || fail "compatible backup validation must precede build"
+  assert_trace_contains "$trace_file" 'docker compose up -d --remove-orphans --wait'
+  [[ -z "$(find "$app_dir/runtime/backups" -type f ! -perm 0600)" ]] || fail "schema and custom backups must both be private"
+  if grep -Fq 'secret' "$trace_file"; then fail "migration fallback must not expose storage or database credentials in trace"; fi
+}
+
+test_migration_storage_failure_preserves_environment_and_skips_backups() {
+  local app_dir trace_file output
+  app_dir="$(mktemp -d)"
+  trace_file="$(mktemp)"
+  mkdir -p "$app_dir/runtime"
+  printf 'OLD_ENV=1\n' > "$app_dir/.env"
+
+  if output="$(DRY_RUN=0 RELEASE_TYPE=migration PORTFOLIO_MEDIA_BLOB_BACKEND=hybrid \
+    MOCK_DOCKER_FAIL_MATCH=minio/mc run_remote_deploy "$app_dir" "$trace_file" 2>&1)"; then
+    fail "migration must fail when candidate and running storage both fail authentication"
+  fi
+  [[ "$output" == *"Running service MinIO configuration failed preflight"* ]] || fail "expected running storage authentication failure"
+  grep -Fxq 'OLD_ENV=1' "$app_dir/.env" || fail "failed migration preflight must preserve existing environment"
+  if grep -Eq 'pg_dump|pg_restore|psql|docker compose build|docker compose up -d' "$trace_file"; then
+    fail "failed storage preflight must precede all database, build and cutover operations"
+  fi
+  [[ ! -d "$app_dir/runtime/backups" ]] || fail "failed storage preflight must not start backup preparation"
+}
+
 test_minio_preflight_failure_preserves_existing_env() {
   local app_dir trace_file output
   app_dir="$(mktemp -d)"
@@ -285,12 +357,15 @@ test_missing_app_dir_fails_clearly() {
 main() {
   test_migration_release_keeps_old_service_until_cutover
   test_backup_failure_exits_before_build_or_cutover
+  test_unreadable_container_backup_exits_before_build_or_cutover
   test_cutover_failure_rolls_back_previous_image
   test_app_only_release_skips_backup_and_stop
   test_wait_fallback_polls_health_when_wait_not_supported
   test_dry_run_prints_planned_steps
   test_hybrid_release_uses_host_gateway_for_minio_preflight
   test_app_only_release_revalidates_running_minio_after_pipeline_failure
+  test_migration_release_revalidates_running_minio_before_compatible_backups
+  test_migration_storage_failure_preserves_environment_and_skips_backups
   test_minio_preflight_failure_preserves_existing_env
   test_missing_app_dir_fails_clearly
   echo "PASS: remote-deploy.sh contract tests passed"

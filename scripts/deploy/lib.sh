@@ -311,16 +311,66 @@ EOF
 }
 
 require_pg_dump_or_container_fallback() {
-  if command -v pg_dump >/dev/null 2>&1; then
-    printf 'host\n'
-    return 0
+  local server_major dump_major restore_major
+  server_major="$(postgres_server_major)" || return 1
+  if command -v pg_dump >/dev/null 2>&1 && command -v pg_restore >/dev/null 2>&1; then
+    dump_major="$(postgres_client_major pg_dump)" || dump_major=0
+    restore_major="$(postgres_client_major pg_restore)" || restore_major=0
+    if (( dump_major >= server_major && restore_major >= dump_major )); then
+      printf 'host\n'
+      return 0
+    fi
   fi
   if command -v docker >/dev/null 2>&1; then
-    printf 'container\n'
+    printf 'postgres:%s-alpine\n' "$server_major"
     return 0
   fi
-  echo "pg_dump is unavailable and docker fallback is not installed" >&2
+  echo "compatible PostgreSQL backup clients are unavailable for server major $server_major" >&2
   return 1
+}
+
+postgres_client_major() {
+  local version
+  version="$("$1" --version)" || return 1
+  if [[ "$version" =~ ([0-9]+)\. ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  return 1
+}
+
+run_container_postgres_client() {
+  local image="$1"
+  shift
+  PGPASSWORD="$DB_PASSWORD" PGHOST="$DB_HOST" PGPORT="$DB_PORT" \
+  PGUSER="$DB_USER" PGDATABASE="$DB_NAME" PGCONNECT_TIMEOUT=10 \
+    docker run --rm --add-host host.docker.internal:host-gateway \
+    -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -e PGCONNECT_TIMEOUT \
+    "$image" "$@"
+}
+
+postgres_server_major() {
+  local version_num host_db_host
+  host_db_host="$(host_command_db_host "$DB_HOST")"
+  if command -v psql >/dev/null 2>&1; then
+    version_num="$(PGPASSWORD="$DB_PASSWORD" PGCONNECT_TIMEOUT=10 \
+      psql -X -w -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
+      -Atqc 'SHOW server_version_num')" || return 1
+  elif command -v docker >/dev/null 2>&1; then
+    # A psql query can read newer server versions; the dump/restore pair below
+    # must match or exceed that version, unlike this discovery client.
+    version_num="$(run_container_postgres_client postgres:16-alpine \
+      psql -X -w -Atqc 'SHOW server_version_num')" || return 1
+  else
+    echo "psql is unavailable and docker fallback is not installed" >&2
+    return 1
+  fi
+  version_num="$(trim_space "$version_num")"
+  if [[ ! "$version_num" =~ ^[0-9]+$ ]] || (( version_num < 100000 )); then
+    echo "could not determine a supported PostgreSQL server version" >&2
+    return 1
+  fi
+  printf '%s\n' "$((version_num / 10000))"
 }
 
 parse_database_url() {
@@ -332,7 +382,7 @@ parse_database_url() {
   without_scheme="${raw#postgres://}"
   without_scheme="${without_scheme#postgresql://}"
   if [[ "$without_scheme" == "$raw" ]]; then
-    echo "unsupported database url: $raw" >&2
+    echo "unsupported database URL scheme" >&2
     return 1
   fi
   if [[ "$without_scheme" != *@* ]]; then
@@ -391,73 +441,89 @@ load_database_connection_parts() {
 run_schema_backup() {
   local backup_dir="$1"
   local sha="$2"
-  local stamp file strategy host_db_host
+  local stamp file partial strategy host_db_host
 
-  load_database_connection_parts
-  strategy="$(require_pg_dump_or_container_fallback)"
+  load_database_connection_parts || return 1
+  strategy="$(require_pg_dump_or_container_fallback)" || return 1
   stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
   file="$backup_dir/${stamp}-${sha}-schema.sql"
+  partial="$file.partial"
   host_db_host="$(host_command_db_host "$DB_HOST")"
+  if ! is_true "${DRY_RUN:-0}"; then
+    install -m 0600 /dev/null "$partial" || return 1
+  fi
 
   if [[ "$strategy" == "host" ]]; then
     trace_command "pg_dump -h $host_db_host -p $DB_PORT -U $DB_USER -d $DB_NAME --schema-only"
     if is_true "${DRY_RUN:-0}"; then
       return 0
     fi
-    PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --schema-only >"$file"
-    return 0
+    if ! PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --schema-only >"$partial"; then
+      rm -f "$partial"
+      return 1
+    fi
+  else
+    trace_command "docker run --rm --add-host host.docker.internal:host-gateway $strategy pg_dump --schema-only"
+    if is_true "${DRY_RUN:-0}"; then
+      return 0
+    fi
+    if ! run_container_postgres_client "$strategy" pg_dump --schema-only >"$partial"; then
+      rm -f "$partial"
+      return 1
+    fi
   fi
-
-  trace_command "docker run --rm --add-host host.docker.internal:host-gateway postgres:16-alpine pg_dump --schema-only"
-  if is_true "${DRY_RUN:-0}"; then
-    return 0
-  fi
-  docker run --rm \
-    --add-host host.docker.internal:host-gateway \
-    -e PGPASSWORD="$DB_PASSWORD" \
-    -e POSTGRES_HOST="$DB_HOST" \
-    -e POSTGRES_PORT="$DB_PORT" \
-    -e POSTGRES_DB="$DB_NAME" \
-    -e PORTFOLIO_DB_USER="$DB_USER" \
-    -e BACKUP_FILE="$(basename "$file")" \
-    -v "$backup_dir:/backup" \
-    postgres:16-alpine \
-    sh -lc 'pg_dump -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$PORTFOLIO_DB_USER" -d "$POSTGRES_DB" --schema-only > "/backup/$BACKUP_FILE"'
+  mv "$partial" "$file"
 }
 
 run_full_backup() {
   local backup_dir="$1"
   local sha="$2"
-  local stamp file strategy host_db_host
+  local stamp file partial strategy host_db_host
 
-  load_database_connection_parts
-  strategy="$(require_pg_dump_or_container_fallback)"
+  load_database_connection_parts || return 1
+  strategy="$(require_pg_dump_or_container_fallback)" || return 1
   stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
   file="$backup_dir/${stamp}-${sha}-full.dump"
+  partial="$file.partial"
   host_db_host="$(host_command_db_host "$DB_HOST")"
+  if ! is_true "${DRY_RUN:-0}"; then
+    install -m 0600 /dev/null "$partial" || return 1
+  fi
 
   if [[ "$strategy" == "host" ]]; then
     trace_command "pg_dump -h $host_db_host -p $DB_PORT -U $DB_USER -d $DB_NAME -Fc"
+    if ! is_true "${DRY_RUN:-0}"; then
+      if ! PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -Fc >"$partial"; then
+        rm -f "$partial"
+        return 1
+      fi
+    fi
+    trace_command "pg_restore --list < $partial"
     if is_true "${DRY_RUN:-0}"; then
       return 0
     fi
-    PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -Fc >"$file"
-    return 0
+    if ! pg_restore --list <"$partial" >/dev/null; then
+      rm -f "$partial"
+      echo "custom database backup failed restore inventory validation" >&2
+      return 1
+    fi
+  else
+    trace_command "docker run --rm --add-host host.docker.internal:host-gateway $strategy pg_dump -Fc"
+    if ! is_true "${DRY_RUN:-0}"; then
+      if ! run_container_postgres_client "$strategy" pg_dump -Fc >"$partial"; then
+        rm -f "$partial"
+        return 1
+      fi
+    fi
+    trace_command "docker run --rm -i $strategy pg_restore --list"
+    if is_true "${DRY_RUN:-0}"; then
+      return 0
+    fi
+    if ! docker run --rm -i "$strategy" pg_restore --list <"$partial" >/dev/null; then
+      rm -f "$partial"
+      echo "custom database backup failed restore inventory validation" >&2
+      return 1
+    fi
   fi
-
-  trace_command "docker run --rm --add-host host.docker.internal:host-gateway postgres:16-alpine pg_dump -Fc"
-  if is_true "${DRY_RUN:-0}"; then
-    return 0
-  fi
-  docker run --rm \
-    --add-host host.docker.internal:host-gateway \
-    -e PGPASSWORD="$DB_PASSWORD" \
-    -e POSTGRES_HOST="$DB_HOST" \
-    -e POSTGRES_PORT="$DB_PORT" \
-    -e POSTGRES_DB="$DB_NAME" \
-    -e PORTFOLIO_DB_USER="$DB_USER" \
-    -e BACKUP_FILE="$(basename "$file")" \
-    -v "$backup_dir:/backup" \
-    postgres:16-alpine \
-    sh -lc 'pg_dump -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$PORTFOLIO_DB_USER" -d "$POSTGRES_DB" -Fc > "/backup/$BACKUP_FILE"'
+  mv "$partial" "$file"
 }
