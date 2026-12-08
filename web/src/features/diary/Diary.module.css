@@ -1,4 +1,4 @@
-.page, .editorPage, .homeSection { --diary-paper: #fffefb; --diary-green: #305f56; --diary-ink: #253a42; --diary-muted: #71817f; color: var(--diary-ink); min-width: 0; }
+.page, .editorPage, .homeSection { box-sizing:border-box; --diary-paper: #fffefb; --diary-green: #305f56; --diary-ink: #253a42; --diary-muted: #71817f; color: var(--diary-ink); min-width: 0; }
 .page { background: var(--diary-paper); border: 1px solid #e2e7e3; border-radius: 18px; overflow: hidden; }
 .page *, .editorPage *, .homeSection * { box-sizing: border-box; }
 .pageHeader { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:26px 30px 22px; }
@@ -85,7 +85,7 @@
 .form .check { display:flex; gap:10px; align-items:flex-start; line-height:1.75; min-height:44px; }
 .check input { margin-top:5px; width:18px; height:18px; accent-color:#305f56; flex-shrink:0; }
 .form hr { border:0; border-top:1px solid #e2e7df; width:100%; }
-.editorPage { margin:0 auto; max-width:1040px; background:#fffefb; border:1px solid #e2e7e3; border-radius:16px; padding:0 32px 96px; position:relative; min-height:calc(100dvh - 140px); }
+.editorPage { width:100%; margin:0 auto; max-width:1040px; background:#fffefb; border:1px solid #e2e7e3; border-radius:16px; padding:0 32px 96px; position:relative; min-height:calc(100dvh - 140px); }
 .editorHeader { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:80px; border-bottom:1px solid #e5e9e4; }
 .saveStatus { display:flex; align-items:center; flex-wrap:wrap; gap:7px; color:#7b8982; font-size:12px; padding:14px 0; min-height:42px; }
 .document { max-width:720px; margin:24px auto; }
