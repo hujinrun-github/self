@@ -2,3 +2,4 @@
 .worktrees/
 data/
 server*.log
+.codex-run/

@@ -11,7 +11,7 @@ func (r *Repository) replaceProjectTechs(ctx context.Context, tx *sql.Tx, projec
 	if _, err := tx.ExecContext(ctx, `DELETE FROM project_tech WHERE project_id = $1`, projectID); err != nil {
 		return err
 	}
-	terms, err := uniqueTermInputs(names)
+	terms, err := uniqueTermInputs(names, "技术栈")
 	if err != nil {
 		return err
 	}
@@ -31,7 +31,7 @@ func (r *Repository) replaceExperienceTechs(ctx context.Context, tx *sql.Tx, exp
 	if _, err := tx.ExecContext(ctx, `DELETE FROM experience_tech WHERE experience_id = $1`, experienceID); err != nil {
 		return err
 	}
-	terms, err := uniqueTermInputs(names)
+	terms, err := uniqueTermInputs(names, "技术栈")
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (r *Repository) replaceWritingTags(ctx context.Context, tx *sql.Tx, writing
 	if _, err := tx.ExecContext(ctx, `DELETE FROM writing_tags WHERE writing_id = $1`, writingID); err != nil {
 		return err
 	}
-	terms, err := uniqueTermInputs(names)
+	terms, err := uniqueTermInputs(names, "文章标签")
 	if err != nil {
 		return err
 	}
@@ -106,13 +106,17 @@ type termInput struct {
 	slug string
 }
 
-func uniqueTermInputs(names []string) ([]termInput, error) {
+func uniqueTermInputs(names []string, fieldLabel string) ([]termInput, error) {
 	terms := make([]termInput, 0, len(names))
 	seen := map[string]bool{}
 	for _, name := range names {
 		slug, err := Slugify(name)
+		if err == ErrEmptySlug {
+			// Keep existing ASCII term slugs, with Unicode as a fallback for names such as 任务调度.
+			slug, err = slugify(name, true)
+		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s %q 无法生成有效标识（%w）", fieldLabel, name, err)
 		}
 		if seen[slug] {
 			continue
