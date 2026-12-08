@@ -3,6 +3,7 @@ package content
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var reservedSlugs = map[string]bool{
@@ -19,6 +20,10 @@ var reservedSlugs = map[string]bool{
 }
 
 func Slugify(input string) (string, error) {
+	return slugify(input, false)
+}
+
+func slugify(input string, allowUnicode bool) (string, error) {
 	value := strings.TrimSpace(strings.ToLower(input))
 	var builder strings.Builder
 	lastHyphen := false
@@ -26,14 +31,10 @@ func Slugify(input string) (string, error) {
 		switch {
 		case r == '\'':
 			continue
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9',
+			allowUnicode && (unicode.IsLetter(r) || unicode.IsDigit(r)):
 			builder.WriteRune(r)
 			lastHyphen = false
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			if !lastHyphen && builder.Len() > 0 {
-				builder.WriteByte('-')
-				lastHyphen = true
-			}
 		default:
 			if !lastHyphen && builder.Len() > 0 {
 				builder.WriteByte('-')
@@ -45,7 +46,7 @@ func Slugify(input string) (string, error) {
 	if slug == "" {
 		return "", ErrEmptySlug
 	}
-	if len(slug) > 80 {
+	if utf8.RuneCountInString(slug) > 80 {
 		return "", ErrSlugTooLong
 	}
 	if reservedSlugs[slug] {

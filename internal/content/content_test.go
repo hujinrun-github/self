@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,6 +189,45 @@ func TestWritingProjectAndExperienceTermsDedupeDuplicateInputs(t *testing.T) {
 	}
 	if len(experience.Techs) != 1 || experience.Techs[0].Slug != "postgresql" {
 		t.Fatalf("updated experience techs = %+v", experience.Techs)
+	}
+}
+
+func TestProjectUpdateAcceptsChineseTechnologyNames(t *testing.T) {
+	repo := newContentRepo(t)
+	project, err := repo.CreateProject(t.Context(), ProjectInput{Title: "DAG", Slug: "dag", Techs: []string{"Go"}})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+
+	router := chi.NewRouter()
+	RegisterAdminRoutes(router, repo)
+	path := fmt.Sprintf("/api/admin/projects/%d", project.ID)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, path,
+		strings.NewReader(`{"title":"Dag运行框架","slug":"dag","techs":["Go","任务调度","任务调度"]}`)))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update project: %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	saved, err := repo.GetProject(t.Context(), project.ID)
+	if err != nil {
+		t.Fatalf("GetProject: %v", err)
+	}
+	if saved.Slug != "dag" || len(saved.Techs) != 2 ||
+		saved.Techs[0].Slug != "go" || saved.Techs[1].Name != "任务调度" || saved.Techs[1].Slug != "任务调度" {
+		t.Fatalf("saved project slug = %q, techs = %+v", saved.Slug, saved.Techs)
+	}
+
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, path,
+		strings.NewReader(`{"title":"Dag运行框架","slug":"dag","techs":["!!!"]}`)))
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "技术栈") ||
+		!strings.Contains(recorder.Body.String(), "!!!") {
+		t.Fatalf("invalid technology response: %d %s", recorder.Code, recorder.Body.String())
+	}
+	afterFailure, err := repo.GetProject(t.Context(), project.ID)
+	if err != nil || len(afterFailure.Techs) != 2 || afterFailure.Techs[0].Slug != "go" || afterFailure.Techs[1].Slug != "任务调度" {
+		t.Fatalf("invalid update changed saved technologies: %+v, error = %v", afterFailure.Techs, err)
 	}
 }
 
