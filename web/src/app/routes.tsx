@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate, Outlet, redirect, type LoaderFunctionArgs } from "react-router-dom";
-import { LegacyJournalRedirect, LegacySlugRedirect, LocaleHomeRedirect } from './LegacyRedirects';
+import { LegacyDiaryRedirect, LegacyJournalRedirect, LegacySlugRedirect, LocaleHomeRedirect } from './LegacyRedirects';
 
 import { AdminLayout } from "../features/admin/AdminLayout";
 import { ContentEditPage } from "../features/admin/ContentEditPage";
@@ -10,6 +10,9 @@ import { ProfilePage } from "../features/admin/ProfilePage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { JournalAdminPage } from "../features/journal/JournalAdminPage";
 import { JournalEntryPage } from "../features/journal/JournalEntryPage";
+import { DiaryAdminPage } from "../features/diary/DiaryAdminPage";
+import { DiaryEntryPage } from "../features/diary/DiaryEntryPage";
+import { DiaryPublicPage } from "../features/diary/DiaryPublicPage";
 import { JournalPublicPage } from "../features/journal/JournalPublicPage";
 import { HomePage } from "../features/public/HomePage";
 import { BioPage, ContactPage } from "../features/public/ProfilePages";
@@ -30,6 +33,8 @@ export const publicRoutes = [
   { element: <Navigate replace to="/zh/contact" />, path: "/contact" },
   { element: <Navigate replace to="/zh/journal" />, path: "/journal" },
   { element: <LegacyJournalRedirect />, path: "/journal/:notebookId" },
+  { element: <Navigate replace to="/zh/diary" />, path: "/diary" },
+  { element: <LegacyDiaryRedirect />, path: "/diary/:notebookId" },
   {
     element: <Outlet />,
     loader: localeLoader,
@@ -47,6 +52,8 @@ export const publicRoutes = [
       { element: <JournalPublicPage />, path: "journal" },
       { element: <JournalPublicPage />, path: "journal/:notebookId" },
       { element: <JournalPublicPage immersive />, path: "journal/:notebookId/read" },
+      { element: <DiaryPublicPage />, path: "diary" },
+      { element: <DiaryPublicPage />, path: "diary/:notebookId" },
     ],
   },
 ];
@@ -78,6 +85,9 @@ export const routes = [
       { element: <JournalAdminPage />, path: "journal" },
       { element: <JournalEntryPage />, path: "journal/new" },
       { element: <JournalEntryPage />, path: "journal/entries/:entryId" },
+      { element: <DiaryAdminPage />, path: "diary" },
+      { element: <DiaryEntryPage />, path: "diary/new" },
+      { element: <DiaryEntryPage />, path: "diary/entries/:entryId" },
     ],
   },
 ];

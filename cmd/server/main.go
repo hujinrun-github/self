@@ -40,6 +40,7 @@ func main() {
 
 	authService := auth.NewService(database, cfg)
 	journalService := journal.NewService(database, cfg)
+	diaryService := journal.NewDiaryService(database, cfg)
 	if err := authService.BootstrapAdmin(context.Background()); err != nil {
 		log.Fatal(err)
 	}
@@ -112,6 +113,7 @@ func main() {
 		requireAdmin:  authService.RequireAdmin,
 		adminRoutes: []routeRegistrar{
 			journalService.RegisterAdminRoutes,
+			diaryService.RegisterAdminRoutes,
 			func(r chi.Router) {
 				profile.RegisterAdminRoutes(r, profileRepo, translationService)
 			},
@@ -127,6 +129,7 @@ func main() {
 		},
 		publicRoutes: []routeRegistrar{
 			journalService.RegisterPublicRoutes,
+			diaryService.RegisterPublicRoutes,
 			func(r chi.Router) {
 				profile.RegisterSiteRoutes(r, profileRepo)
 			},

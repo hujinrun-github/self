@@ -15,7 +15,7 @@ grep -F "needs: ci" "$workflow" >/dev/null
 grep -F "environment: portfolio-production" "$workflow" >/dev/null
 grep -F "services:" "$workflow" >/dev/null
 grep -F "postgres:" "$workflow" >/dev/null
-grep -F "go test ./cmd/server ./internal/config ./internal/db ./internal/httpserver ./internal/auth ./internal/site ./internal/profile ./internal/content ./internal/media ./internal/backup ./cmd/migrate-sqlite-to-postgres -count=1" "$workflow" >/dev/null
+grep -F "go test ./cmd/server ./internal/config ./internal/db ./internal/httpserver ./internal/auth ./internal/site ./internal/profile ./internal/content ./internal/journal ./internal/media ./internal/backup ./cmd/migrate-sqlite-to-postgres -count=1" "$workflow" >/dev/null
 grep -F "npm --prefix web test -- --run" "$workflow" >/dev/null
 grep -F "npm --prefix web run build" "$workflow" >/dev/null
 grep -F "Validate deploy configuration" "$workflow" >/dev/null

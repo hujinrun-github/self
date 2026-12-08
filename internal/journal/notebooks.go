@@ -43,7 +43,7 @@ type errorMessage string
 
 func (s *Service) listNotebooks(w http.ResponseWriter, r *http.Request) {
 	s.cleanup(r.Context())
-	rows, err := s.db.QueryContext(r.Context(), `SELECT `+notebookColumns+` FROM journal_notebooks ORDER BY archived,id`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT `+notebookColumns+` FROM journal_notebooks WHERE kind=$1 ORDER BY archived,id`, s.namespace())
 	if err != nil {
 		internal(w)
 		return
@@ -98,7 +98,7 @@ func (s *Service) createNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	n, err := scanNotebook(tx.QueryRowContext(r.Context(), `INSERT INTO journal_notebooks(name,public_title,cover_color,paper,public_enabled,archived,password_hash) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING `+notebookColumns, in.Name, in.PublicTitle, in.CoverColor, in.Paper, in.PublicEnabled, in.Archived, hash))
+	n, err := scanNotebook(tx.QueryRowContext(r.Context(), `INSERT INTO journal_notebooks(name,public_title,cover_color,paper,public_enabled,archived,password_hash,kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+notebookColumns, in.Name, in.PublicTitle, in.CoverColor, in.Paper, in.PublicEnabled, in.Archived, hash, s.namespace()))
 	if err != nil {
 		internal(w)
 		return
@@ -220,7 +220,7 @@ func (s *Service) deleteNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var count int
-	if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM journal_entries WHERE notebook_id=$1`, id).Scan(&count); err != nil {
+	if err = tx.QueryRowContext(r.Context(), `SELECT (SELECT count(*) FROM journal_entries WHERE notebook_id=$1)+(SELECT count(*) FROM diary_entries WHERE notebook_id=$1)`, id).Scan(&count); err != nil {
 		internal(w)
 		return
 	}
@@ -243,7 +243,7 @@ func (s *Service) deleteNotebook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 func (s *Service) listPublicNotebooks(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id,public_title,cover_color FROM journal_notebooks WHERE public_enabled AND NOT archived AND password_hash<>'' ORDER BY id`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id,public_title,cover_color FROM journal_notebooks WHERE public_enabled AND NOT archived AND password_hash<>'' AND kind=$1 ORDER BY id`, s.namespace())
 	if err != nil {
 		internal(w)
 		return

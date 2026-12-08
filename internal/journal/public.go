@@ -73,8 +73,11 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(b[:]), err
 }
 func cookieName(id int64) string { return "journal_view_" + strconv.FormatInt(id, 10) }
+func (s *Service) cookieName(id int64) string {
+	return s.namespace() + "_view_" + strconv.FormatInt(id, 10)
+}
 func (s *Service) cookie(r *http.Request, id int64, token string, expires time.Time) *http.Cookie {
-	c := &http.Cookie{Name: cookieName(id), Value: token, Path: "/api/site/journal/notebooks/" + strconv.FormatInt(id, 10), Expires: expires, HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(strings.ToLower(s.cfg.PublicBaseURL), "https://"), SameSite: http.SameSiteLaxMode}
+	c := &http.Cookie{Name: s.cookieName(id), Value: token, Path: "/api/site/" + s.namespace() + "/notebooks/" + strconv.FormatInt(id, 10), Expires: expires, HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(strings.ToLower(s.cfg.PublicBaseURL), "https://"), SameSite: http.SameSiteLaxMode}
 	if token == "" {
 		c.MaxAge = -1
 	}
@@ -114,7 +117,7 @@ func (s *Service) validOrigin(r *http.Request) bool {
 func (s *Service) publicBook(r *http.Request, id int64) (string, int64, error) {
 	var hash string
 	var version int64
-	err := s.db.QueryRowContext(r.Context(), `SELECT password_hash,password_version FROM journal_notebooks WHERE id=$1 AND public_enabled AND NOT archived AND password_hash<>''`, id).Scan(&hash, &version)
+	err := s.db.QueryRowContext(r.Context(), `SELECT password_hash,password_version FROM journal_notebooks WHERE id=$1 AND public_enabled AND NOT archived AND password_hash<>'' AND kind=$2`, id, s.namespace()).Scan(&hash, &version)
 	return hash, version, err
 }
 
@@ -133,7 +136,7 @@ func (v viewSession) deadline() time.Time {
 }
 func (s *Service) session(r *http.Request, id int64, version int64) (viewSession, error) {
 	var v viewSession
-	c, err := r.Cookie(cookieName(id))
+	c, err := r.Cookie(s.cookieName(id))
 	if err != nil || len(c.Value) != 64 {
 		return v, sql.ErrNoRows
 	}
@@ -177,7 +180,7 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) (int64, bool
 	}
 	if _, err = s.session(r, id, version); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, 401, "journal_locked", "Enter the viewing password to unlock this notebook")
+			writeError(w, 401, s.namespace()+"_locked", "Enter the viewing password to unlock this notebook")
 		} else {
 			internal(w)
 		}
@@ -207,7 +210,7 @@ func (s *Service) unlock(w http.ResponseWriter, r *http.Request) {
 		host = r.RemoteAddr
 	}
 	keys := map[string]int{"book:" + strconv.FormatInt(id, 10): 100, "source:" + host: 50, "pair:" + host + ":" + strconv.FormatInt(id, 10): 10}
-	if c, err := r.Cookie(cookieName(id)); err == nil && len(c.Value) == 64 {
+	if c, err := r.Cookie(s.cookieName(id)); err == nil && len(c.Value) == 64 {
 		keys["session:"+tokenHash(c.Value)] = 10
 	}
 	if !s.limiter.allow(keys, s.clock()) {
@@ -243,10 +246,10 @@ func (s *Service) unlock(w http.ResponseWriter, r *http.Request) {
 	}
 	n, _ := result.RowsAffected()
 	if n == 0 {
-		writeError(w, 401, "journal_locked", "Viewing settings changed. Enter the password again.")
+		writeError(w, 401, s.namespace()+"_locked", "Viewing settings changed. Enter the password again.")
 		return
 	}
-	if old, err := r.Cookie(cookieName(id)); err == nil {
+	if old, err := r.Cookie(s.cookieName(id)); err == nil {
 		_, _ = s.db.ExecContext(r.Context(), `DELETE FROM journal_view_sessions WHERE token_hash=$1 AND notebook_id=$2`, tokenHash(old.Value), id)
 	}
 	http.SetCookie(w, s.cookie(r, id, token, expires))
@@ -254,7 +257,7 @@ func (s *Service) unlock(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Service) lock(w http.ResponseWriter, r *http.Request) {
 	id := idParam(r, "id")
-	if c, err := r.Cookie(cookieName(id)); err == nil {
+	if c, err := r.Cookie(s.cookieName(id)); err == nil {
 		if _, err = s.db.ExecContext(r.Context(), `DELETE FROM journal_view_sessions WHERE token_hash=$1 AND notebook_id=$2`, tokenHash(c.Value), id); err != nil {
 			internal(w)
 			return
@@ -273,7 +276,7 @@ func (s *Service) touch(w http.ResponseWriter, r *http.Request) {
 	v, err := s.session(r, id, version)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, 401, "journal_locked", "Notebook is locked")
+			writeError(w, 401, s.namespace()+"_locked", "Notebook is locked")
 		} else {
 			internal(w)
 		}
@@ -287,7 +290,7 @@ func (s *Service) touch(w http.ResponseWriter, r *http.Request) {
 	}
 	n, _ := result.RowsAffected()
 	if n == 0 {
-		writeError(w, 401, "journal_locked", "Notebook is locked")
+		writeError(w, 401, s.namespace()+"_locked", "Notebook is locked")
 		return
 	}
 	v.LastSeen = now

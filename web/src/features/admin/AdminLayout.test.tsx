@@ -42,7 +42,8 @@ describe("admin layout navigation", () => {
   it("keeps all navigation destinations and reserves the page heading for its content", async () => {
     await renderLayout();
     const navigation = screen.getByRole("navigation", { name: "Admin" });
-    expect(within(navigation).getAllByRole("link")).toHaveLength(8);
+    expect(within(navigation).getAllByRole("link")).toHaveLength(9);
+    expect(within(navigation).getByRole("link", { name: "日记随笔" })).toHaveAttribute("href", "/admin/diary");
     expect(within(navigation).getByRole("link", { name: "手帐" })).toHaveAttribute("href", "/admin/journal");
     expect(within(navigation).getByRole("link", { name: "互动" })).toHaveAttribute("href", "/admin/engagement");
     expect(within(navigation).getByRole("link", { name: "资料" })).toHaveAttribute("aria-current", "page");

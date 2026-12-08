@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, FileText, FolderKanban, Image, LogOut, Menu, MessageSquare, Mic2, NotebookPen, UserRound, X } from "lucide-react";
+import { BookOpen, BriefcaseBusiness, FileText, FolderKanban, Image, LogOut, Menu, MessageSquare, Mic2, NotebookPen, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
@@ -10,6 +10,7 @@ const navItems = [
   { icon: BriefcaseBusiness, label: "经历", to: "/admin/experience" },
   { icon: Mic2, label: "演讲", to: "/admin/talks" },
   { icon: FileText, label: "写作", to: "/admin/writing" },
+  { icon: BookOpen, label: "日记随笔", to: "/admin/diary" },
   { icon: NotebookPen, label: "手帐", to: "/admin/journal" },
   { icon: MessageSquare, label: "互动", to: "/admin/engagement" },
   { icon: FolderKanban, label: "项目", to: "/admin/projects" },

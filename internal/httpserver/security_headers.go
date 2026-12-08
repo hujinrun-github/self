@@ -25,6 +25,7 @@ func productionCSP() string {
 		"script-src 'self';",
 		"style-src 'self';",
 		"img-src 'self' https: blob:;",
+		"media-src 'self' blob:;",
 		"font-src 'self';",
 		"connect-src 'self';",
 		"frame-ancestors 'none';",
@@ -56,7 +57,7 @@ func SetCacheHeaders(w http.ResponseWriter, r *http.Request) {
 }
 
 func isJournalPath(path string) bool {
-	for _, root := range []string{"/journal", "/zh/journal", "/en/journal", "/ja/journal", "/admin/journal", "/api/admin/journal", "/api/site/journal"} {
+	for _, root := range []string{"/journal", "/zh/journal", "/en/journal", "/ja/journal", "/admin/journal", "/api/admin/journal", "/api/site/journal", "/diary", "/zh/diary", "/en/diary", "/ja/diary", "/admin/diary", "/api/admin/diary", "/api/site/diary"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}

@@ -101,6 +101,10 @@ func RouteMeta(routePath string, cfg SEOConfig) PageMeta {
 		title = "Journal | " + cfg.SiteName
 		robots = "noindex, nofollow"
 	}
+	if leaf == "/diary" || strings.HasPrefix(leaf, "/diary/") {
+		title = "Diary | " + cfg.SiteName
+		robots = "noindex, nofollow"
+	}
 	switch leaf {
 	case "/projects":
 		title = "Projects | " + cfg.SiteName

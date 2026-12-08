@@ -7,6 +7,11 @@ export function LegacyJournalRedirect() {
   );
 }
 
+export function LegacyDiaryRedirect() {
+  const { notebookId = "" } = useParams();
+  return <Navigate replace to={`/zh/diary/${encodeURIComponent(notebookId)}`} />;
+}
+
 export function LegacySlugRedirect({
   resource,
 }: {

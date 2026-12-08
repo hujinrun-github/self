@@ -47,6 +47,16 @@ go run ./cmd/server
 
 Set `PORT` to override the default `8080`. `APP_ORIGINS` is optional and accepts a comma-separated allowlist for additional admin and journal-reader origins, such as a local preview URL plus a Tailscale Funnel URL. Include the public site's origin if it differs from `APP_ORIGIN`.
 
+## Private Diary
+
+Open `/admin/diary` after administrator login to create a diary notebook and record text, photos, audio, and videos. The diary uses a flowing document layout, with a timeline and a month calendar for browsing. Titles are optional, dates can be changed for past entries, and a day may have several entries. On mobile, the attachment toolbar stays within reach and audio can be recorded directly when the browser permits microphone access; uploading an existing audio file is also supported.
+
+Each diary notebook starts private and absent from the public directory. To allow password-protected reading, set its public display name and viewing password in notebook settings, then enable public display. Visitors enter that password at `/:locale/diary/:notebookId`. Diary and canvas notebooks stay separate, while sharing the existing password-session rules: 15 minutes idle, one hour maximum, and immediate revocation for future reads after lock, password changes, or disabled public display. This is server-side access control, not end-to-end encryption.
+
+Diary photos, audio, and video are stored privately in PostgreSQL with their notebook and entry references. They never enter the public media library or `/uploads`. Every media request, including audio/video range requests, requires the administrator session or the matching notebook's active visitor grant; responses use `private, no-store`. Database backups include the private media bytes together with the diary text. Clear `journal_view_sessions` after restoring a backup to invalidate all visitor grants.
+
+Uploads are limited to 20 MB for images, 30 MB for audio, and 100 MB for video. File contents are validated by the server. Uploaded audio/video must use a format the reading device supports. The editor distinguishes text saving from attachment uploading, provides failed-upload retries, and only reports a completed save after the server acknowledges the entry. Unsubmitted changes stay in the current page's memory; there is no persistent offline diary cache.
+
 ## Canvas Journal
 
 Open `/admin/journal` after the normal administrator login. Create a notebook, choose a blank, daily, or travel template, and arrange text, notes, photos, and stickers on its paper canvas. Entries support automatic saving, timeline/calendar browsing, search, filters, favorites, notebook moves, and a 30-day trash. Unsaved edits stay only in the open page's memory; they are not an offline backup. Version conflicts offer a separate copy or the latest saved version. Markdown content fields use a tall writing area and provide a clearly labeled full-window writing mode; Escape exits fullscreen without replacing the editor session. WYSIWYG and single-pane preview modes use the available width with small responsive side padding instead of a fixed narrow reading column.

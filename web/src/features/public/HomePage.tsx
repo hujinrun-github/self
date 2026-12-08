@@ -4,6 +4,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 
 import { apiFetch } from "../../lib/api";
 import { JournalHomeSection } from "../journal/JournalHomeSection";
+import { DiaryHomeSection } from "../diary/DiaryHomeSection";
 import { usePublicPageMeta } from "./head";
 import { homeSEO, readHomeBootstrap } from "./homeSEO";
 import { type Locale, coerceLocale, publicLocaleCopy, withLocale, withLocaleQuery } from "./locale";
@@ -256,6 +257,7 @@ export function HomePage() {
       </section>
 
       <JournalHomeSection locale={locale} />
+      <DiaryHomeSection locale={locale} />
 
       <section className={styles.contactBand}>
         <p className={styles.sectionIndex}>{copy.contact}</p>

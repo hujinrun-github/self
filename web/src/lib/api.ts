@@ -1,6 +1,7 @@
 import type { APIError } from "./types";
 
 let csrfToken = "";
+let csrfRefresh: Promise<boolean> | undefined;
 
 export class APIRequestError extends Error {
   readonly status: number;
@@ -18,18 +19,24 @@ export function setCSRFToken(token: string) {
   csrfToken = token;
 }
 
+/** Progress uploads and JSON writes share the same rotating session token. */
+export function getCSRFToken() {
+  return csrfToken;
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase();
+  const attemptedCSRFToken = csrfToken;
   const response = await fetchWithAdminHeaders(path, method, init);
   if (response.ok) {
     return responseBody<T>(response);
   }
 
   const payload = (await response.json()) as APIError;
-  if (shouldRefreshCSRF(path, method, response.status, payload) && (await refreshCSRFToken())) {
+  if (shouldRefreshCSRF(path, method, response.status, payload) && (await refreshCSRFToken(attemptedCSRFToken))) {
     const retryResponse = await fetchWithAdminHeaders(path, method, init);
     if (retryResponse.ok) {
       return responseBody<T>(retryResponse);
@@ -73,7 +80,19 @@ function shouldRefreshCSRF(path: string, method: string, status: number, payload
   );
 }
 
-async function refreshCSRFToken() {
+export async function refreshCSRFToken(rejectedToken = csrfToken): Promise<boolean> {
+  // Another in-flight request may already have refreshed the rejected token.
+  if (csrfToken && csrfToken !== rejectedToken) return true;
+  if (csrfRefresh) return csrfRefresh;
+  csrfRefresh = requestCSRFToken();
+  try {
+    return await csrfRefresh;
+  } finally {
+    csrfRefresh = undefined;
+  }
+}
+
+async function requestCSRFToken() {
   try {
     const response = await fetch("/api/admin/csrf", { credentials: "include" });
     if (!response.ok) {

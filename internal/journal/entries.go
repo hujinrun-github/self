@@ -132,7 +132,7 @@ func (s *Service) createEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var found int64
-	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 FOR KEY SHARE`, e.NotebookID).Scan(&found); err != nil {
+	if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 AND kind=$2 FOR KEY SHARE`, e.NotebookID, s.namespace()).Scan(&found); err != nil {
 		dbError(w, err)
 		return
 	}
@@ -195,7 +195,7 @@ func (s *Service) updateEntry(w http.ResponseWriter, r *http.Request) {
 	if in.NotebookID != 0 && in.NotebookID != current.NotebookID {
 		targetBook = in.NotebookID
 		var found int64
-		if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 FOR KEY SHARE`, targetBook).Scan(&found); err != nil {
+		if err = tx.QueryRowContext(r.Context(), `SELECT id FROM journal_notebooks WHERE id=$1 AND kind=$2 FOR KEY SHARE`, targetBook, s.namespace()).Scan(&found); err != nil {
 			dbError(w, err)
 			return
 		}

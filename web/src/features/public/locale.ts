@@ -15,6 +15,7 @@ type PublicCopy = {
   home: string;
   homeDescription: string;
   journal: string;
+  diary: string;
   menuToggle: string;
   notFound: string;
   now: string;
@@ -45,6 +46,7 @@ const publicCopy: Record<Locale, PublicCopy> = {
     home: "首页",
     homeDescription: "精选项目、写作与职业记录。",
     journal: "手帐",
+    diary: "日记随笔",
     menuToggle: "切换导航",
     notFound: "未找到",
     now: "近况",
@@ -74,6 +76,7 @@ const publicCopy: Record<Locale, PublicCopy> = {
     home: "Home",
     homeDescription: "Selected work, writing, and professional notes.",
     journal: "Journal",
+    diary: "Diary",
     menuToggle: "Toggle navigation",
     notFound: "Not found",
     now: "Now",
@@ -103,6 +106,7 @@ const publicCopy: Record<Locale, PublicCopy> = {
     home: "ホーム",
     homeDescription: "制作物、文章、そして仕事の記録。",
     journal: "手帳",
+    diary: "日記",
     menuToggle: "ナビゲーションを切り替える",
     notFound: "見つかりません",
     now: "最近",
