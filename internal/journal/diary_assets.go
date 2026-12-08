@@ -14,6 +14,7 @@ import (
 const maxDiaryImageBytes = 20 << 20
 const maxDiaryAudioBytes = 30 << 20
 const maxDiaryVideoBytes = 100 << 20
+const diaryReadAheadBytes = 512 << 10
 
 func prepareDiaryMedia(data []byte, name string) (Asset, []byte, error) {
 	a := Asset{FileName: cleanFileName(name), SizeBytes: int64(len(data))}
@@ -124,31 +125,47 @@ type diaryBlobReader struct {
 	ctx              context.Context
 	db               *sql.DB
 	id, size, offset int64
+	buffer           []byte
+	bufferOffset     int64
 }
 
 func (b *diaryBlobReader) Read(p []byte) (int, error) {
-	if b.offset >= b.size {
-		return 0, io.EOF
-	}
 	if len(p) == 0 {
 		return 0, nil
 	}
-	length := int64(len(p))
-	if length > 512<<10 {
-		length = 512 << 10
-	}
-	if length > b.size-b.offset {
-		length = b.size - b.offset
-	}
-	var chunk []byte
-	if err := b.db.QueryRowContext(b.ctx, `SELECT substring(data FROM $2::integer FOR $3::integer) FROM diary_assets WHERE id=$1`, b.id, b.offset+1, length).Scan(&chunk); err != nil {
+	// Check even when bytes are already buffered: an abandoned request must not
+	// keep streaming or start another database query after cancellation.
+	if err := b.ctx.Err(); err != nil {
 		return 0, err
 	}
-	n := copy(p, chunk)
-	b.offset += int64(n)
-	if n == 0 {
-		return 0, io.ErrUnexpectedEOF
+	if b.offset >= b.size {
+		return 0, io.EOF
 	}
+	if b.offset < b.bufferOffset || b.offset-b.bufferOffset >= int64(len(b.buffer)) {
+		// ServeContent copies with small buffers. Fetch one bounded window and
+		// reuse it across those reads instead of paying one SQL round trip per
+		// 32 KiB. The cache belongs only to this authorized HTTP request.
+		length := int64(diaryReadAheadBytes)
+		if len(p) < diaryReadAheadBytes/16 {
+			// Tiny Range reads should not pull a full window. Cap before the
+			// multiplication so even a very large caller buffer cannot overflow.
+			length = int64(len(p)) * 16
+		}
+		length = min(length, b.size-b.offset)
+		var chunk []byte
+		if err := b.db.QueryRowContext(b.ctx, `SELECT substring(data FROM $2::integer FOR $3::integer) FROM diary_assets WHERE id=$1`, b.id, b.offset+1, length).Scan(&chunk); err != nil {
+			return 0, err
+		}
+		if err := b.ctx.Err(); err != nil {
+			return 0, err
+		}
+		if int64(len(chunk)) != length {
+			return 0, io.ErrUnexpectedEOF
+		}
+		b.buffer, b.bufferOffset = chunk, b.offset
+	}
+	n := copy(p, b.buffer[b.offset-b.bufferOffset:])
+	b.offset += int64(n)
 	return n, nil
 }
 func (b *diaryBlobReader) Seek(offset int64, whence int) (int64, error) {
