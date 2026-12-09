@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 	"portfolio/internal/storage"
 )
 
 var ErrTranslationStale = errors.New("translation source is stale")
 
 type ProfileTranslationInput struct {
+	TextStyles     prose.Styles `json:"text_styles"`
+	forceDraft     bool
 	Name           string                       `json:"name"`
 	Headline       string                       `json:"headline"`
 	Summary        string                       `json:"summary"`
@@ -72,14 +75,33 @@ func (r *Repository) SaveTranslation(ctx context.Context, locale i18n.Locale, in
 	return tx.Commit()
 }
 
-func saveTranslationWithExecer(ctx context.Context, execer sqlExecer, locale i18n.Locale, sourceVersion int64, input ProfileTranslationInput, now time.Time) error {
-	_, err := execer.ExecContext(ctx, `
+func saveTranslationWithExecer(ctx context.Context, execer sqlQueryer, locale i18n.Locale, sourceVersion int64, input ProfileTranslationInput, now time.Time) error {
+	var previousSummary string
+	var previousStyles prose.Styles
+	err := execer.QueryRowContext(ctx, `SELECT summary,text_styles FROM profile_translations WHERE profile_id=1 AND locale=$1 FOR UPDATE`, locale).Scan(&previousSummary, &previousStyles)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	input.TextStyles, err = prose.Merge(input.TextStyles, previousStyles, map[string]string{"summary": previousSummary}, map[string]string{"summary": input.Summary})
+	if err != nil {
+		return err
+	}
+	profileForceDraft := input.forceDraft
+	if !profileForceDraft {
+		unchanged, err := socialLinkTranslationLabelsUnchanged(ctx, execer, locale, input.SocialLinks)
+		if err != nil {
+			return err
+		}
+		profileForceDraft = !unchanged
+	}
+	preserve := `NOT $12 AND profile_translations.source_version=EXCLUDED.source_version AND profile_translations.name=EXCLUDED.name AND profile_translations.headline=EXCLUDED.headline AND profile_translations.summary=EXCLUDED.summary AND profile_translations.bio=EXCLUDED.bio AND profile_translations.seo_title IS NOT DISTINCT FROM EXCLUDED.seo_title AND profile_translations.seo_description IS NOT DISTINCT FROM EXCLUDED.seo_description`
+	_, err = execer.ExecContext(ctx, `
 		INSERT INTO profile_translations
-			(profile_id, locale, translation_status, source_version, name, headline, summary, bio, seo_title, seo_description, translated_at, updated_at)
+			(profile_id, locale, translation_status, source_version, name, headline, summary, bio, seo_title, seo_description, translated_at, updated_at,text_styles)
 		VALUES
-			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10)
+			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10,$11)
 		ON CONFLICT (profile_id, locale) DO UPDATE SET
-			translation_status = 'ai_draft',
+			translation_status = CASE WHEN `+preserve+` THEN profile_translations.translation_status ELSE 'ai_draft' END,
 			source_version = EXCLUDED.source_version,
 			name = EXCLUDED.name,
 			headline = EXCLUDED.headline,
@@ -87,13 +109,49 @@ func saveTranslationWithExecer(ctx context.Context, execer sqlExecer, locale i18
 			bio = EXCLUDED.bio,
 			seo_title = EXCLUDED.seo_title,
 			seo_description = EXCLUDED.seo_description,
-			translated_at = NULL,
-			updated_at = EXCLUDED.updated_at
-	`, int64(1), locale, sourceVersion, input.Name, input.Headline, input.Summary, input.Bio, input.SEOTitle, input.SEODescription, now)
+			translated_at = CASE WHEN `+preserve+` THEN profile_translations.translated_at ELSE NULL END,
+			updated_at = EXCLUDED.updated_at,text_styles=EXCLUDED.text_styles
+	`, int64(1), locale, sourceVersion, input.Name, input.Headline, input.Summary, input.Bio, input.SEOTitle, input.SEODescription, now, input.TextStyles, profileForceDraft)
 	if err != nil {
 		return err
 	}
-	return saveSocialLinkTranslationsWithExecer(ctx, execer, locale, input.SocialLinks, now)
+	return saveSocialLinkTranslationsWithExecer(ctx, execer, locale, input.SocialLinks, now, input.forceDraft)
+}
+
+// Label changes are semantic even when all profile prose is unchanged. Compare
+// the complete trimmed ID/label map so reorder/format-only saves retain review,
+// while edits and removals put the profile translation back into draft.
+func socialLinkTranslationLabelsUnchanged(ctx context.Context, queryer sqlQueryer, locale i18n.Locale, input []SocialLinkTranslationInput) (bool, error) {
+	wanted := make(map[int64]string, len(input))
+	for _, link := range input {
+		if label := strings.TrimSpace(link.Label); label != "" {
+			wanted[link.ID] = label
+		}
+	}
+	rows, err := queryer.QueryContext(ctx, `SELECT translations.social_link_id,translations.label
+		FROM social_link_translations translations
+		JOIN social_links links ON links.id=translations.social_link_id
+		WHERE translations.locale=$1 AND links.profile_id=1`, locale)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	count, unchanged := 0, true
+	for rows.Next() {
+		var id int64
+		var label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return false, err
+		}
+		if wanted[id] != strings.TrimSpace(label) {
+			unchanged = false
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return unchanged && count == len(wanted), nil
 }
 
 func (r *Repository) MarkTranslationReviewed(ctx context.Context, locale i18n.Locale, ifMatch string) error {
@@ -215,7 +273,7 @@ func translationETag(updatedAt time.Time) string {
 	return `"` + hex.EncodeToString(sum[:8]) + `"`
 }
 
-func saveSocialLinkTranslationsWithExecer(ctx context.Context, execer sqlExecer, locale i18n.Locale, input []SocialLinkTranslationInput, now time.Time) error {
+func saveSocialLinkTranslationsWithExecer(ctx context.Context, execer sqlExecer, locale i18n.Locale, input []SocialLinkTranslationInput, now time.Time, forceDraft bool) error {
 	keepIDs := make([]int64, 0, len(input))
 	for _, link := range input {
 		label := strings.TrimSpace(link.Label)
@@ -237,12 +295,12 @@ func saveSocialLinkTranslationsWithExecer(ctx context.Context, execer sqlExecer,
 			WHERE links.id = $1
 			  AND links.profile_id = $5
 			ON CONFLICT (social_link_id, locale) DO UPDATE SET
-				translation_status = 'ai_draft',
+				translation_status = CASE WHEN NOT $6 AND social_link_translations.source_version=EXCLUDED.source_version AND social_link_translations.label=EXCLUDED.label THEN social_link_translations.translation_status ELSE 'ai_draft' END,
 				source_version = EXCLUDED.source_version,
 				label = EXCLUDED.label,
-				translated_at = NULL,
+				translated_at = CASE WHEN NOT $6 AND social_link_translations.source_version=EXCLUDED.source_version AND social_link_translations.label=EXCLUDED.label THEN social_link_translations.translated_at ELSE NULL END,
 				updated_at = EXCLUDED.updated_at
-		`, link.ID, locale, label, now, int64(1))
+		`, link.ID, locale, label, now, int64(1), forceDraft)
 		if err != nil {
 			return err
 		}

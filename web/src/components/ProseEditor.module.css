@@ -1,0 +1,18 @@
+.root { width: 100%; min-width: 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border: 1px solid #d9e2dd; border-radius: 10px; background: #fbfcfb; color: #36544a; }
+.toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 44px; padding: 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.toolbar button:hover:not(:disabled), .toolbar button[aria-pressed="true"] { background: #e5efea; border-color: #c6d9cf; }
+.toolbar button:disabled, .select:has(select:disabled) { opacity: .45; cursor: default; }
+.toolbar button:focus-visible, .select select:focus-visible { outline: 2px solid #305f56; outline-offset: 1px; }
+.select { display: flex; align-items: center; gap: 4px; margin: 0 3px; font-size: 12px; white-space: nowrap; }
+.select select { min-height: 44px; width: 76px; padding: 5px; border: 1px solid #d9e2dd; border-radius: 6px; background: white; color: inherit; font: inherit; }
+.hint { margin: 6px 0 8px; color: #71817b; font-size: 12px; line-height: 1.5; }
+.editor { position: relative; width: 100%; min-height: 120px; margin-top: 8px; padding: 12px 14px; box-sizing: border-box; border: 1px solid #d9e2dd; border-radius: 8px; background: white; color: inherit; font: inherit; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
+.editor:focus { border-color: #789e8b; box-shadow: 0 0 0 2px #305f5612; }
+.editor[aria-disabled="true"] { opacity: .6; background: #f4f6f4; }
+.editor p { min-height: 1.8em; margin: 0; }
+.editor[data-empty="true"]::before { position: absolute; content: attr(data-placeholder); color: #829188; pointer-events: none; }
+.editor code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.editor mark { color: inherit; }
+.notice { margin: 6px 0; font-size: 12px; color: #8b442f; }
+@media (max-width: 600px) { .hint { display: none; } .toolbar { gap: 2px; padding: 4px; } .select { margin: 0 1px; } .editor { font-size: 16px; } }

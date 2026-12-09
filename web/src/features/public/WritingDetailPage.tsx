@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { MarkdownView } from "../../components/markdown/MarkdownView";
+import { ProseText } from "../../components/ProseText";
+import type { ProseStyles } from "../../lib/prose";
 import { APIRequestError, apiFetch } from "../../lib/api";
 import type { MediaMap } from "../../lib/types";
 import { usePublicPageMeta } from "./head";
@@ -21,6 +23,7 @@ type Term = {
 };
 
 type WritingDetail = {
+  text_styles?: ProseStyles;
   id: number;
   title: string;
   slug: string;
@@ -43,6 +46,7 @@ type WritingDetailResponse = {
 };
 
 type WritingSummary = {
+  text_styles?: ProseStyles;
   id: number;
   title: string;
   slug: string;
@@ -214,7 +218,7 @@ export function WritingDetailPage() {
                 <div className={styles.articleHeaderCopy}>
                   <p className={styles.sectionIndex}>{pageCopy.reading}</p>
                   <h1 className={styles.articleTitle}>{detail?.item.title ?? (detailError === "notFound" ? copy.notFound : detailError ? statusCopy.failed : statusCopy.loading)}</h1>
-                  {detail?.item.excerpt ? <p className={`${styles.articleLede} ${styles.proseText}`}>{detail.item.excerpt}</p> : null}
+                  {detail?.item.excerpt ? <p className={`${styles.articleLede} ${styles.proseText}`}><ProseText value={detail.item.excerpt} textStyles={detail.item.text_styles?.excerpt} /></p> : null}
                 </div>
                 <WritingEngagementSummary engagement={engagement} locale={locale} />
               </div>
@@ -318,7 +322,7 @@ export function WritingDetailPage() {
                   {relatedLinks.map((item) => (
                     <Link className={styles.relatedWritingLink} key={item.id} to={withLocale(locale, `/writing/${item.slug}`)}>
                       <span>{item.title}</span>
-                      {item.excerpt ? <small className={styles.proseText}>{item.excerpt}</small> : null}
+                      {item.excerpt ? <small className={styles.proseText}><ProseText value={item.excerpt} textStyles={item.text_styles?.excerpt} /></small> : null}
                     </Link>
                   ))}
                 </div>

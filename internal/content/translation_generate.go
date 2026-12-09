@@ -10,6 +10,7 @@ import (
 
 	"portfolio/internal/httpserver"
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 	"portfolio/internal/translation"
 )
 
@@ -73,6 +74,8 @@ func (r *Repository) SaveGeneratedProjectTranslation(ctx context.Context, projec
 
 	now := normalizeTime(r.clock())
 	err = saveProjectTranslationWithExecer(ctx, tx, projectID, locale, current.CurrentSourceVersion, ProjectTranslationInput{
+		forceDraft:     true,
+		TextStyles:     prose.Styles{},
 		Title:          generated.Title,
 		Slug:           generated.Slug,
 		Summary:        generated.Summary,

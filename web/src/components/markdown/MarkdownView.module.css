@@ -45,3 +45,4 @@
     overflow-wrap: normal;
   }
 }
+.prose [data-prose-text-color] a { color:inherit; }

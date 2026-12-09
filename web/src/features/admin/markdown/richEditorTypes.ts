@@ -1,8 +1,11 @@
 import type { FormatAction } from "./markdownTools";
+import type { MarkdownProseKind } from "../../../lib/markdownProse";
 
 export type RichEditorHandle = {
   getSelectedText: () => string;
   format: (action: FormatAction) => void;
+  rememberSelection: () => void;
+  formatProse: (kind: MarkdownProseKind, tone?: string) => void;
   insertMarkdown: (markdown: string, replaceSelection?: boolean, block?: boolean) => void;
   focus: () => void;
   goToHeading: (index: number) => void;

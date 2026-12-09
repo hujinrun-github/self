@@ -38,6 +38,64 @@ async function setup(overrides: Partial<RichEditorProps> = {}) {
 }
 
 describe("RichEditor", () => {
+  it("roundtrips selected underline, color and highlight with bold and paragraph indentation", async () => {
+    const editor = await setup({ value: "　　重点正文" });
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 3, 5))));
+    act(() => editor.ref.current!.format("bold"));
+    act(() => editor.ref.current!.rememberSelection());
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.atEnd(editor.view().state.doc))));
+    act(() => editor.ref.current!.formatProse("textColor", "red"));
+    act(() => editor.ref.current!.formatProse("highlight", "yellow"));
+    act(() => editor.ref.current!.format("underline"));
+    expect(editor.textbox.querySelector("strong span[data-text-color='red']") ?? editor.textbox.querySelector("span[data-text-color='red'] strong")).not.toBeNull();
+    expect(editor.textbox.querySelector("mark")?.textContent).toBe("重点");
+    expect(editor.textbox.querySelector("u")?.textContent).toBe("重点");
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　重点正文");
+    const serialized = vi.mocked(editor.props.onChange).mock.calls.at(-1)![0];
+    expect(serialized).toContain('data-text-color="red"');
+    expect(serialized).toContain('data-highlight="yellow"');
+    expect(serialized).toContain("<u>");
+    editor.unmount();
+    const reloaded = await setup({ value: serialized });
+    expect(reloaded.textbox.querySelector("u")?.textContent).toBe("重点");
+    expect(reloaded.textbox.querySelector("span[data-text-color='red']")).toHaveStyle({ color: "#b94040" });
+    expect(reloaded.textbox.querySelector("mark[data-highlight='yellow']")).toHaveStyle({ backgroundColor: "#fff0a6" });
+    act(() => reloaded.view().dispatch(reloaded.view().state.tr.setSelection(TextSelection.create(reloaded.view().state.doc, 3, 5))));
+    expect(reloaded.view().state.doc.textBetween(3, 5)).toBe("重点");
+    expect(reloaded.view().state.doc.rangeHasMark(3, 5, reloaded.view().state.schema.marks.proseUnderline)).toBe(true);
+    act(() => reloaded.ref.current!.format("clearFormat"));
+    expect(reloaded.textbox.querySelector("u,strong,mark,span[data-text-color]")).toBeNull();
+    expect(reloaded.textbox.querySelector("p")?.textContent).toBe("　　重点正文");
+    act(() => reloaded.ref.current!.undo());
+    expect(reloaded.textbox.querySelector("u")?.textContent).toBe("重点");
+  });
+
+  it("ignores unsupported colors and supports clearing a selected color without losing text", async () => {
+    const editor = await setup({ value: "正常正文" });
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 1, 3))));
+    act(() => editor.ref.current!.formatProse("textColor", "url(javascript:evil)"));
+    expect(editor.props.onChange).not.toHaveBeenCalled();
+    act(() => editor.ref.current!.formatProse("textColor", "blue"));
+    expect(editor.textbox.querySelector("span[data-text-color='blue']")?.textContent).toBe("正常");
+    act(() => editor.ref.current!.formatProse("textColor"));
+    expect(editor.textbox.querySelector("span[data-text-color]")).toBeNull();
+    expect(editor.textbox).toHaveTextContent("正常正文");
+  });
+
+  it("applies a chosen color to newly typed text and keeps the existing Tab command undoable", async () => {
+    const editor = await setup({ value: "" });
+    act(() => editor.ref.current!.formatProse("textColor", "blue"));
+    act(() => editor.view().dispatch(editor.view().state.tr.insertText("新正文")));
+    expect(editor.textbox.querySelector("span[data-text-color='blue']")?.textContent).toBe("新正文");
+    const serialized = vi.mocked(editor.props.onChange).mock.calls.at(-1)![0];
+    expect(serialized).toContain('<span data-text-color="blue">新正文</span>');
+    act(() => editor.view().focus());
+    await userEvent.tab();
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　新正文");
+    act(() => editor.ref.current!.undo());
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("新正文");
+    expect(editor.textbox.querySelector("span[data-text-color='blue']")?.textContent).toBe("新正文");
+  });
   it("uses the same undoable indentation transaction for Tab and Shift+Tab", async () => {
     const editor = await setup({ value: "第一段\n\n第二段" });
     act(() => { editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 2))); editor.view().focus(); });

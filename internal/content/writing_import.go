@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"portfolio/internal/media"
+	"portfolio/internal/prose"
 	"portfolio/internal/storage"
 )
 
@@ -60,14 +61,15 @@ type UploadedImportFile struct {
 }
 
 type PreviewParsedPayload struct {
-	Title          string   `json:"title"`
-	Excerpt        string   `json:"excerpt"`
-	Tags           []string `json:"tags"`
-	Slug           string   `json:"slug"`
-	CoverMediaID   *int64   `json:"cover_media_id,omitempty"`
-	SEOTitle       string   `json:"seo_title"`
-	SEODescription string   `json:"seo_description"`
-	ContentMD      string   `json:"content_md"`
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Excerpt        string       `json:"excerpt"`
+	Tags           []string     `json:"tags"`
+	Slug           string       `json:"slug"`
+	CoverMediaID   *int64       `json:"cover_media_id,omitempty"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
+	ContentMD      string       `json:"content_md"`
 }
 
 type PreviewMedia struct {
@@ -735,6 +737,7 @@ func (s *WritingImportService) saveWriting(ctx context.Context, session importSe
 		Title:          payload.Title,
 		Slug:           payload.Slug,
 		Excerpt:        payload.Excerpt,
+		TextStyles:     payload.TextStyles,
 		ContentMD:      payload.ContentMD,
 		CoverMediaID:   payload.CoverMediaID,
 		SEOTitle:       payload.SEOTitle,

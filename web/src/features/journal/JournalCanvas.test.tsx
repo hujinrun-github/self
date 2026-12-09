@@ -7,12 +7,16 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JournalCanvas } from "./JournalCanvas";
 import { createJournalScene, makeJournalElement } from "./scene";
 import type { JournalAsset, JournalScene } from "./types";
+import { editorText, proseView, replaceEditorText, selectEditorText } from "../../test/prose";
+
+const canvasTool = (name: string) => within(screen.getByRole("toolbar", { name: "画布工具" })).getByRole("button", { name });
 
 afterEach(cleanup);
 
@@ -79,33 +83,29 @@ describe("JournalCanvas", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "文字：记得今天" }),
     );
-    fireEvent.change(screen.getByLabelText("元素内容"), {
-      target: { value: "进入全屏前的文字" },
-    });
+    replaceEditorText(screen.getByLabelText("元素内容"), "进入全屏前的文字");
     fireEvent.blur(screen.getByLabelText("元素内容"));
     await userEvent.click(screen.getByRole("button", { name: "全屏编辑" }));
     expect(
       screen.getByRole("dialog", { name: "手帐画布编辑器" }),
     ).toHaveAttribute("aria-modal", "true");
     expect(screen.getByTestId("journal-viewport")).toBe(viewport);
-    expect(screen.getByLabelText("元素内容")).toHaveValue("进入全屏前的文字");
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("进入全屏前的文字");
     expect(screen.getByRole("status", { name: "保存状态" })).toHaveTextContent(
       "有未同步修改",
     );
     await userEvent.click(screen.getByRole("button", { name: "保存画布" }));
     expect(onSave).toHaveBeenCalledOnce();
-    fireEvent.change(screen.getByLabelText("元素内容"), {
-      target: { value: "全屏里继续编辑" },
-    });
+    replaceEditorText(screen.getByLabelText("元素内容"), "全屏里继续编辑");
     fireEvent.blur(screen.getByLabelText("元素内容"));
     await userEvent.click(screen.getByRole("button", { name: "退出全屏编辑" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("journal-viewport")).toBe(viewport);
-    expect(screen.getByLabelText("元素内容")).toHaveValue("全屏里继续编辑");
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    expect(screen.getByLabelText("元素内容")).toHaveValue("进入全屏前的文字");
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    expect(screen.getByLabelText("元素内容")).toHaveValue("记得今天");
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("全屏里继续编辑");
+    await userEvent.click(canvasTool("撤销"));
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("进入全屏前的文字");
+    await userEvent.click(canvasTool("撤销"));
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("记得今天");
   });
 
   it("exits fullscreen with Escape from an input and restores page focus and scrolling", async () => {
@@ -133,7 +133,7 @@ describe("JournalCanvas", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     fireEvent.keyDown(textarea, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("元素内容")).toHaveValue("记得今天");
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("记得今天");
     expect(document.body.style.overflow).toBe("auto");
     expect(backgroundButton.inert).toBeFalsy();
     expect(enterButton).toHaveFocus();
@@ -270,7 +270,7 @@ describe("JournalCanvas", () => {
       width: 1080,
       height: 800,
     });
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await userEvent.click(canvasTool("撤销"));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({
       width: 800,
       height: 1080,
@@ -311,9 +311,9 @@ describe("JournalCanvas", () => {
       width: "1200px", height: "1620px",
     });
     await userEvent.click(screen.getByRole("button", { name: "服务器回显" }));
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await userEvent.click(canvasTool("撤销"));
     expect(onChange.mock.lastCall?.[0]).toBe(initial);
-    await userEvent.click(screen.getByRole("button", { name: "重做" }));
+    await userEvent.click(canvasTool("重做"));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({
       width: 1200, height: 1620, elements: initial.elements,
     });
@@ -396,9 +396,9 @@ describe("JournalCanvas", () => {
       shiftKey: true,
     });
     expect(onChange.mock.lastCall?.[0].elements[0].x).toBe(80);
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await userEvent.click(canvasTool("撤销"));
     expect(onChange.mock.lastCall?.[0].elements[0].x).toBe(70);
-    await userEvent.click(screen.getByRole("button", { name: "重做" }));
+    await userEvent.click(canvasTool("重做"));
     expect(onChange.mock.lastCall?.[0].elements[0].x).toBe(80);
     const calls = onChange.mock.calls.length;
     fireEvent.keyDown(screen.getByLabelText("元素内容"), { key: "Delete" });
@@ -412,14 +412,14 @@ describe("JournalCanvas", () => {
       screen.getByRole("button", { name: "文字：记得今天" }),
     );
     const textarea = screen.getByLabelText("元素内容");
-    fireEvent.change(textarea, { target: { value: "新的" } });
-    fireEvent.change(textarea, { target: { value: "新的中文内容" } });
+    replaceEditorText(textarea, "新的");
+    replaceEditorText(textarea, "新的中文内容");
     expect(onChange.mock.lastCall?.[0].elements[0].text).toBe("新的中文内容");
     fireEvent.blur(textarea);
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    expect(screen.getByLabelText("元素内容")).toHaveValue("记得今天");
-    await userEvent.click(screen.getByRole("button", { name: "重做" }));
-    expect(screen.getByLabelText("元素内容")).toHaveValue("新的中文内容");
+    await userEvent.click(canvasTool("撤销"));
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("记得今天");
+    await userEvent.click(canvasTool("重做"));
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("新的中文内容");
   });
 
   it.each(["text", "note", "photo"] as const)("preserves %s paragraph formatting in scene updates and canvas undo", async (type) => {
@@ -428,18 +428,79 @@ describe("JournalCanvas", () => {
     const onChange = vi.fn();
     render(<Editable initial={initial} onChange={onChange} />);
     await userEvent.click(screen.getByTestId("journal-element-text-one"));
-    const textarea = screen.getByLabelText<HTMLTextAreaElement>(type === "photo" ? "照片说明" : "元素内容");
-    textarea.focus();
-    fireEvent.change(textarea, { target: { value: "第一段\n第二段" } });
-    textarea.setSelectionRange(0, textarea.value.length);
+    const textarea = screen.getByLabelText(type === "photo" ? "照片说明" : "元素内容");
+    replaceEditorText(textarea, "第一段\n第二段");
+    selectEditorText(textarea);
     await userEvent.click(screen.getByRole("button", { name: "首行缩进" }));
     expect(onChange.mock.lastCall?.[0].elements[0].text).toBe("　　第一段\n　　第二段");
     expect(textarea).toHaveFocus();
     fireEvent.blur(textarea);
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    expect(textarea).toHaveValue("记得今天");
-    await userEvent.click(screen.getByRole("button", { name: "重做" }));
-    expect(textarea).toHaveValue("　　第一段\n　　第二段");
+    await userEvent.click(canvasTool("撤销"));
+    expect(editorText(textarea)).toBe("记得今天");
+    await userEvent.click(canvasTool("重做"));
+    expect(editorText(textarea)).toBe("　　第一段\n　　第二段");
+  });
+
+  it("carries legacy emphasis and base color through partial rich edits and canvas undo", async () => {
+    const initial = textScene();
+    initial.elements[0] = { ...initial.elements[0], text: "保留文字", bold: true, italic: true, color: "#964e21", text_styles: [{ from: 1, to: 3, underline: true, color: "blue" }] };
+    const onChange = vi.fn();
+    render(<Editable initial={initial} onChange={onChange} />);
+    await userEvent.click(screen.getByTestId("journal-element-text-one"));
+    const field = screen.getByRole("textbox", { name: "元素内容" });
+    expect(field.querySelector("strong em")).not.toBeNull();
+    expect(field).toHaveStyle({ color: "#964e21" });
+    selectEditorText(field, 0, 1);
+    await userEvent.selectOptions(within(screen.getByRole("toolbar", { name: "元素内容段落格式" })).getByLabelText("文字颜色"), "purple");
+    const changed = onChange.mock.lastCall?.[0].elements[0];
+    expect(changed).toMatchObject({ text: "保留文字", bold: false, italic: false, color: "#964e21", text_styles: [
+      { from: 0, to: 1, bold: true, italic: true, color: "purple" },
+      { from: 1, to: 3, bold: true, italic: true, underline: true, color: "blue" },
+      { from: 3, to: 4, bold: true, italic: true },
+    ] });
+    const element = screen.getByTestId("journal-element-text-one");
+    expect(within(element).getByText("保")).toHaveStyle({ fontWeight: "700", fontStyle: "italic", color: "#8052a2" });
+    expect(within(element).getByText("留文")).toHaveStyle({ textDecoration: "underline", color: "#306ca6" });
+    await userEvent.click(canvasTool("撤销"));
+    expect(onChange.mock.lastCall?.[0].elements[0]).toEqual(initial.elements[0]);
+    await userEvent.click(canvasTool("重做"));
+    expect(onChange.mock.lastCall?.[0].elements[0]).toEqual(changed);
+  });
+
+  it("inherits legacy emphasis while typing into an empty canvas element", async () => {
+    const initial = textScene();
+    initial.elements[0] = { ...initial.elements[0], text: "", bold: true, italic: true };
+    const onChange = vi.fn();
+    render(<Editable initial={initial} onChange={onChange} />);
+    await userEvent.click(screen.getByTestId("journal-element-text-one"));
+    const view = proseView(screen.getByRole("textbox", { name: "元素内容" }));
+    act(() => { view.focus(); view.dispatch(view.state.tr.insertText("新内容")); });
+    expect(onChange.mock.lastCall?.[0].elements[0]).toMatchObject({ text: "新内容", bold: false, italic: false, text_styles: [{ from: 0, to: 3, bold: true, italic: true }] });
+  });
+
+  it.each([["列表", "• "], ["待办", "☐ "]])("keeps existing inline styles when adding %s prefixes", async (label, prefix) => {
+    const initial = textScene();
+    initial.elements[0] = { ...initial.elements[0], text: "第一段\n第二段", text_styles: [{ from: 0, to: 3, bold: true }, { from: 4, to: 7, color: "blue" }] };
+    const onChange = vi.fn();
+    render(<Editable initial={initial} onChange={onChange} />);
+    await userEvent.click(screen.getByTestId("journal-element-text-one"));
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    expect(onChange.mock.lastCall?.[0].elements[0]).toMatchObject({ text: `${prefix}第一段\n${prefix}第二段`, text_styles: [{ from: 2, to: 5, bold: true }, { from: 8, to: 11, color: "blue" }] });
+    await userEvent.click(canvasTool("撤销"));
+    expect(onChange.mock.lastCall?.[0].elements[0]).toEqual(initial.elements[0]);
+  });
+
+  it("shows styled photo captions while keeping old photo labels as plain alternative text", () => {
+    const initial = createJournalScene();
+    initial.elements = [
+      makeJournalElement("photo", { id: "rich-photo", asset_id: 7, text: "照片说明", text_styles: [{ from: 0, to: 4, bold: true, color: "blue" }] }),
+      makeJournalElement("photo", { id: "old-photo", asset_id: 8, text: "原有说明" }),
+    ];
+    render(<JournalCanvas readOnly scene={initial} assetURL={(id) => `/private/${id}`} />);
+    expect(screen.getByRole("img", { name: "照片说明" })).toHaveAttribute("alt", "照片说明");
+    expect(screen.getByTestId("journal-photo-caption-rich-photo").firstElementChild).toHaveStyle({ fontWeight: "700", color: "#306ca6" });
+    expect(screen.queryByTestId("journal-photo-caption-old-photo")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "原有说明" })).toBeInTheDocument();
   });
 
   it("keeps sticker symbols free of paragraph formatting controls", async () => {
@@ -459,15 +520,17 @@ describe("JournalCanvas", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "文字：记得今天（已锁定）" }),
     );
-    expect(screen.getByLabelText("元素内容")).toBeDisabled();
+    expect(screen.getByLabelText("元素内容")).toHaveAttribute("contenteditable", "false");
     expect(screen.getByRole("button", { name: "首行缩进" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "取消缩进" })).toBeDisabled();
+    expect(screen.getByLabelText("文字颜色")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("文字颜色"), { target: { value: "purple" } });
     fireEvent.keyDown(screen.getByLabelText("手帐画布编辑器"), {
       key: "Delete",
     });
     expect(onChange).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "解锁元素" }));
-    expect(screen.getByLabelText("元素内容")).toBeEnabled();
+    expect(screen.getByLabelText("元素内容")).toHaveAttribute("contenteditable", "true");
     expect(screen.getByRole("button", { name: "首行缩进" })).toBeEnabled();
     expect(onChange.mock.lastCall?.[0].elements[0].locked).toBe(false);
   });
@@ -500,7 +563,7 @@ describe("JournalCanvas", () => {
       x: 170,
       y: 150,
     });
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await userEvent.click(canvasTool("撤销"));
     expect(onChange.mock.lastCall?.[0].elements[0]).toMatchObject({
       x: 70,
       y: 90,
@@ -654,12 +717,12 @@ describe("JournalCanvas", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "文字：记得今天" }), {
       key: "ArrowRight",
     });
-    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+    expect(canvasTool("撤销")).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "服务器回显" }));
-    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+    expect(canvasTool("撤销")).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "载入外部版本" }));
-    expect(screen.getByRole("button", { name: "撤销" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "重做" })).toBeDisabled();
+    expect(canvasTool("撤销")).toBeDisabled();
+    expect(canvasTool("重做")).toBeDisabled();
     expect(screen.getByTestId("journal-element-text-one")).toHaveStyle({
       left: "70px",
     });
@@ -696,20 +759,22 @@ describe("JournalCanvas", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "文字：记得今天" }),
     );
+    selectEditorText(screen.getByLabelText("元素内容"));
     await userEvent.click(screen.getByRole("button", { name: "加粗" }));
-    fireEvent.change(screen.getByLabelText("元素内容"), {
-      target: { value: "" },
-    });
+    fireEvent.blur(screen.getByLabelText("元素内容"));
+    replaceEditorText(screen.getByLabelText("元素内容"), "");
     fireEvent.blur(screen.getByLabelText("元素内容"));
     await userEvent.click(screen.getByRole("button", { name: "保存回显" }));
-    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    expect(screen.getByLabelText("元素内容")).toHaveValue("记得今天");
+    expect(canvasTool("撤销")).toBeEnabled();
+    await userEvent.click(canvasTool("撤销"));
+    expect(editorText(screen.getByLabelText("元素内容"))).toBe("记得今天");
+    selectEditorText(screen.getByLabelText("元素内容"));
     expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await userEvent.click(canvasTool("撤销"));
+    selectEditorText(screen.getByLabelText("元素内容"));
     expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -796,9 +861,7 @@ describe("JournalCanvas", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "文字：记得今天" }),
     );
-    fireEvent.change(screen.getByLabelText("元素内容"), {
-      target: { value: "上传途中继续写字" },
-    });
+    replaceEditorText(screen.getByLabelText("元素内容"), "上传途中继续写字");
     await act(async () => {
       finish({
         id: 101,

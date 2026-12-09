@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"portfolio/internal/prose"
 )
 
 type Repository struct {
@@ -14,36 +16,38 @@ type Repository struct {
 }
 
 type ProjectInput struct {
-	Title          string     `json:"title"`
-	Slug           string     `json:"slug"`
-	Summary        string     `json:"summary"`
-	ContentMD      string     `json:"content_md"`
-	CoverMediaID   *int64     `json:"cover_media_id"`
-	DemoURL        string     `json:"demo_url"`
-	RepoURL        string     `json:"repo_url"`
-	SEOTitle       string     `json:"seo_title"`
-	SEODescription string     `json:"seo_description"`
-	OGImageMediaID *int64     `json:"og_image_media_id"`
-	Featured       bool       `json:"featured"`
-	PublishedAt    *time.Time `json:"published_at"`
-	Techs          []string   `json:"techs"`
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Slug           string       `json:"slug"`
+	Summary        string       `json:"summary"`
+	ContentMD      string       `json:"content_md"`
+	CoverMediaID   *int64       `json:"cover_media_id"`
+	DemoURL        string       `json:"demo_url"`
+	RepoURL        string       `json:"repo_url"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
+	OGImageMediaID *int64       `json:"og_image_media_id"`
+	Featured       bool         `json:"featured"`
+	PublishedAt    *time.Time   `json:"published_at"`
+	Techs          []string     `json:"techs"`
 }
 
 type Project struct {
-	ID           int64      `json:"id"`
-	Title        string     `json:"title"`
-	Slug         string     `json:"slug"`
-	Summary      string     `json:"summary"`
-	ContentMD    string     `json:"content_md"`
-	CoverMediaID *int64     `json:"cover_media_id,omitempty"`
-	CoverURL     string     `json:"cover_url,omitempty"`
-	DemoURL      string     `json:"demo_url"`
-	RepoURL      string     `json:"repo_url"`
-	Status       Status     `json:"status"`
-	Featured     bool       `json:"featured"`
-	SortOrder    int        `json:"sort_order"`
-	PublishedAt  *time.Time `json:"published_at"`
-	Techs        []Term     `json:"techs"`
+	TextStyles   prose.Styles `json:"text_styles"`
+	ID           int64        `json:"id"`
+	Title        string       `json:"title"`
+	Slug         string       `json:"slug"`
+	Summary      string       `json:"summary"`
+	ContentMD    string       `json:"content_md"`
+	CoverMediaID *int64       `json:"cover_media_id,omitempty"`
+	CoverURL     string       `json:"cover_url,omitempty"`
+	DemoURL      string       `json:"demo_url"`
+	RepoURL      string       `json:"repo_url"`
+	Status       Status       `json:"status"`
+	Featured     bool         `json:"featured"`
+	SortOrder    int          `json:"sort_order"`
+	PublishedAt  *time.Time   `json:"published_at"`
+	Techs        []Term       `json:"techs"`
 }
 
 type Term struct {
@@ -122,6 +126,9 @@ func (r *Repository) createProjectAttempt(ctx context.Context, input ProjectInpu
 	if err := syncProjectCoverReference(ctx, tx, id, input.CoverMediaID, now); err != nil {
 		return Project{}, err
 	}
+	if err := saveTextStyles(ctx, tx, "projects", id, input.TextStyles, map[string]string{"summary": input.Summary}); err != nil {
+		return Project{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Project{}, err
 	}
@@ -137,6 +144,9 @@ func (r *Repository) UpdateProject(ctx context.Context, id int64, input ProjectI
 		return Project{}, err
 	}
 	defer tx.Rollback()
+	if err := saveTextStyles(ctx, tx, "projects", id, input.TextStyles, map[string]string{"summary": input.Summary}); err != nil {
+		return Project{}, err
+	}
 
 	var currentSlug string
 	var status Status
@@ -228,13 +238,13 @@ func (r *Repository) GetProject(ctx context.Context, id int64) (Project, error) 
 				 WHEN cover.variants ? 'content' THEN 'content'
 				 WHEN cover.variants ? 'original' THEN 'original'
 				 ELSE '' END,
-			p.demo_url, p.repo_url, p.status, p.featured, p.sort_order, p.published_at
+			p.demo_url, p.repo_url, p.status, p.featured, p.sort_order, p.published_at, p.text_styles
 		FROM projects p
 		LEFT JOIN media_assets cover ON cover.id = p.cover_media_id
 			AND cover.lifecycle_state = 'active' AND cover.media_kind = 'image'
 		WHERE p.id = $1`, id).
 		Scan(&project.ID, &project.Title, &project.Slug, &project.Summary, &project.ContentMD,
-			&project.CoverMediaID, &coverVariant, &project.DemoURL, &project.RepoURL, &project.Status, &project.Featured, &project.SortOrder, &publishedAt)
+			&project.CoverMediaID, &coverVariant, &project.DemoURL, &project.RepoURL, &project.Status, &project.Featured, &project.SortOrder, &publishedAt, &project.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Project{}, ErrNotFound

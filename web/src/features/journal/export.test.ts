@@ -72,6 +72,28 @@ describe("journal PDF serialization", () => {
 });
 
 describe("journal expanded paper image export", () => {
+  it("paints formatted runs and backgrounds while preserving emoji and blank lines", async () => {
+    const printed: Array<{ text: string; font: string; color: string; y: number }> = [];
+    const fills: string[] = [];
+    const context = {
+      font: "", fillStyle: "", scale: vi.fn(), save: vi.fn(), translate: vi.fn(), rotate: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn(),
+      fillRect: vi.fn(() => fills.push(context.fillStyle)),
+      measureText: vi.fn((text: string) => ({ width: Array.from(text).length * (context.font.includes("700") ? 12 : 10), fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 })),
+      fillText: vi.fn((text: string, _x: number, y: number) => printed.push({ text, y, font: context.font, color: context.fillStyle })),
+    };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      await renderJournalScene({ schemaVersion: 1, width: 100, height: 200, paper: "plain", elements: [{ id: "formatted", type: "text", x: 0, y: 0, width: 20, height: 190, rotation: 0, locked: false, font_size: 10, text: "甲乙\n\n😀丙", text_styles: [{ from: 0, to: 2, bold: true, underline: true, color: "blue", highlight: "yellow" }, { from: 4, to: 6, italic: true, color: "purple" }] }] });
+      expect(printed.map((item) => item.text)).toEqual(["甲", "乙", "😀", "丙"]);
+      expect(printed[0].font).toContain("700");
+      expect(printed[0].color).toBe("#306ca6");
+      expect(printed[2].font).toContain("italic");
+      expect(printed[2].color).toBe("#8052a2");
+      expect(printed[2].y - printed[1].y).toBeGreaterThanOrEqual(33);
+      expect(fills).toContain("#fff0a6");
+      expect(fills).toContain("#306ca6");
+    } finally { getContext.mockRestore(); }
+  });
   it("includes the full paper and content beyond the old bounds without exceeding the raster limit", async () => {
     const context = {
       scale: vi.fn(),

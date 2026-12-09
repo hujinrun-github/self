@@ -1,4 +1,27 @@
 import type { JournalElement, JournalScene } from "./types";
+import { proseSegments, type ProseSpan } from "../../lib/prose";
+
+function normalizeJournalTextStyles(text: string, styles?: readonly ProseSpan[], bold = false, italic = false): ProseSpan[] {
+  const result: ProseSpan[] = [];
+  let position = 0, previousFormat = "";
+  for (const { text: segment, ...format } of proseSegments(text, styles)) {
+    const from = position;
+    position += segment.length;
+    const marks = { ...(bold ? { bold: true as const } : {}), ...(italic ? { italic: true as const } : {}), ...format };
+    const signature = JSON.stringify(marks);
+    if (!Object.keys(marks).length) { previousFormat = ""; continue; }
+    const previous = result.at(-1);
+    if (previous && previous.to === from && signature === previousFormat) previous.to = position;
+    else result.push({ from, to: position, ...marks });
+    previousFormat = signature;
+  }
+  return result;
+}
+
+/** Carry whole-element legacy emphasis into explicit ranges on the first rich edit. */
+export function journalTextStyles(element: JournalElement): ProseSpan[] {
+  return normalizeJournalTextStyles(element.text ?? "", element.text_styles, element.bold, element.italic);
+}
 
 export const JOURNAL_MAX_PAPER_DIMENSION = 4000;
 
@@ -210,6 +233,7 @@ export function sameJournalScene(
         return (
           required.every((key) => element[key] === other[key]) &&
           (element.text || "") === (other.text || "") &&
+          JSON.stringify(normalizeJournalTextStyles(element.text ?? "", element.text_styles)) === JSON.stringify(normalizeJournalTextStyles(other.text ?? "", other.text_styles)) &&
           !!element.bold === !!other.bold &&
           !!element.italic === !!other.italic &&
           (element.asset_id || 0) === (other.asset_id || 0) &&

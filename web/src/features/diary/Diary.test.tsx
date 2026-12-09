@@ -20,6 +20,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("private diary behavior", () => {
+  it("renders persisted body styles in the protected timeline and full reader", async () => {
+    const styled = { ...entry, text_styles: { body: [{ from: 0, to: entry.body.length, bold: true as const, color: "blue" as const }] } };
+    vi.spyOn(diaryAPI, "publicBooks").mockResolvedValue({ items: [book] });
+    vi.spyOn(diaryAPI, "publicSession").mockResolvedValue({ unlocked: true, expires_at: new Date(Date.now() + 60_000).toISOString() });
+    vi.spyOn(diaryAPI, "publicEntries").mockResolvedValue({ items: [styled], total: 1 });
+    vi.spyOn(diaryAPI, "publicEntry").mockResolvedValue(styled);
+    const router = createMemoryRouter([{ path: "/:locale/diary/:notebookId", element: <DiaryPublicPage /> }], { initialEntries: ["/zh/diary/2"] });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText(entry.body, { selector: "span" })).toHaveStyle({ fontWeight: "700", color: "#306ca6" });
+    fireEvent.click(screen.getByRole("button", { name: entry.title }));
+    await screen.findByRole("heading", { name: entry.title });
+    expect(screen.getByText(entry.body, { selector: "span" })).toHaveStyle({ fontWeight: "700", color: "#306ca6" });
+  });
+
+  it("searches visible diary text independently of formatting metadata", () => {
+    render(<DiaryCollection entries={[{ ...entry, text_styles: { body: [{ from: 0, to: entry.body.length, color: "blue" }] } }]} assetURL={() => "/private"} onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("搜索日记"), { target: { value: "blue" } });
+    expect(screen.getByText("没有找到这段记忆")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("搜索日记"), { target: { value: "正文" } });
+    expect(screen.getByText(entry.body)).toHaveStyle({ color: "#306ca6" });
+  });
+
   it("loads later pages instead of truncating historical months", async () => {
     const fetch = vi.fn().mockResolvedValueOnce({ items: [entry], total: 2 }).mockResolvedValueOnce({ items: [{ ...entry, id: 8, entry_date: "2025-01-01" }], total: 2 });
     const result = await loadDiaryEntries(fetch);

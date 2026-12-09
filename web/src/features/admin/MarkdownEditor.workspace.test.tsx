@@ -2,6 +2,8 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { EditorView } from "@codemirror/view";
+import { Editor, editorViewCtx } from "@milkdown/core";
+import { TextSelection } from "@milkdown/prose/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithApp } from "../../test/render";
@@ -15,6 +17,44 @@ function Workspace({ initial = "" }: { initial?: string }) {
 }
 
 describe("Markdown writing workspace", () => {
+  it("keeps a rich selection when choosing a color and renders the same style in preview", async () => {
+    const instances: Editor[] = [];
+    const make = Editor.make;
+    vi.spyOn(Editor, "make").mockImplementation(() => { const editor = make(); instances.push(editor); return editor; });
+    renderWithApp(<Workspace initial="重点与正文" />);
+    await userEvent.click(screen.getByRole("tab", { name: "所见即所得" }));
+    const rich = await screen.findByRole("textbox", { name: "Markdown 正文（所见即所得）" });
+    const view = instances.at(-1)!.action((ctx) => ctx.get(editorViewCtx));
+    act(() => { view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 3))); view.focus(); });
+    await userEvent.click(screen.getByRole("button", { name: "文字颜色" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "文字颜色" })).getByRole("button", { name: "红色" }));
+    expect(rich.querySelector("span[data-text-color='red']")?.textContent).toBe("重点");
+    expect(rich.textContent).toBe("重点与正文");
+    expect(screen.getByTestId("document-value").textContent).toContain('<span data-text-color="red">重点</span>');
+    await userEvent.click(screen.getByRole("tab", { name: "预览" }));
+    const preview = screen.getByRole("region", { name: "Markdown 预览" });
+    expect(preview.querySelector("[data-prose-text-color]")).toHaveStyle({ color: "#b94040" });
+    expect(preview.textContent).not.toContain("data-text-color=");
+  });
+
+  it("offers source style insertion and removal in phone tools without changing selection", async () => {
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...matchMedia(query), matches: query.startsWith("(max-width: 720px)") }));
+    renderWithApp(<Workspace initial="选中正文" />);
+    const source = await screen.findByRole("textbox", { name: "Markdown 正文" });
+    const view = EditorView.findFromDOM(source)!;
+    act(() => view.dispatch({ selection: { anchor: 0, head: 2 } }));
+    await userEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    expect(screen.getByRole("button", { name: "下划线" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "清除格式" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "文字高亮" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "文字高亮" })).getByRole("button", { name: "黄色" }));
+    expect(screen.getByTestId("document-value").textContent).toBe('<mark data-highlight="yellow">选中</mark>正文');
+    await userEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "文字高亮" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "文字高亮" })).getByRole("button", { name: "取消文字高亮" }));
+    expect(screen.getByTestId("document-value").textContent).toBe("选中正文");
+  });
   it("documents paragraph Tab shortcuts and a focus-navigation escape", async () => {
     renderWithApp(<Workspace initial="普通正文" />);
     await userEvent.click(screen.getByRole("button", { name: "快捷键与语法" }));

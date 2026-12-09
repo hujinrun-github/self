@@ -5,6 +5,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-d
 
 import { apiFetch, setCSRFToken } from "../../lib/api";
 import { renderWithApp } from "../../test/render";
+import { editorText, replaceEditorText, selectEditorText } from "../../test/prose";
 import { LoginPage } from "../auth/LoginPage";
 import { AdminLayout } from "./AdminLayout";
 import { ContentListPage } from "./ContentListPage";
@@ -161,11 +162,10 @@ describe("ProfilePage", () => {
     renderWithApp(<ProfilePage />);
     expect(await screen.findByDisplayValue("Ada")).toBeInTheDocument();
     expect(screen.queryByLabelText("搜索描述段落格式")).not.toBeInTheDocument();
-    const summary = screen.getByLabelText<HTMLTextAreaElement>("摘要");
-    summary.focus();
-    summary.setSelectionRange(0, summary.value.length);
+    const summary = screen.getByLabelText("摘要");
+    selectEditorText(summary);
     await userEvent.click(within(screen.getByLabelText("摘要段落格式")).getByRole("button", { name: "首行缩进" }));
-    expect(summary).toHaveValue("　　第一段\n　　第二段");
+    expect(editorText(summary)).toBe("　　第一段\n　　第二段");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: /保存资料/i }));
 
@@ -191,16 +191,18 @@ describe("ProfilePage", () => {
     renderWithApp(<ProfilePage />);
     await screen.findByDisplayValue("Ada");
     await userEvent.click(screen.getByRole("tab", { name: locale }));
-    const biography = screen.getByLabelText<HTMLTextAreaElement>("详细介绍");
-    biography.focus();
-    biography.setSelectionRange(0, biography.value.length);
-    await userEvent.click(within(screen.getByLabelText("详细介绍段落格式")).getByRole("button", { name: "首行缩进" }));
-    expect(biography).toHaveValue(formatted);
-    biography.setSelectionRange(biography.value.indexOf("const keep"), biography.value.indexOf("const keep"));
-    expect(fireEvent.keyDown(biography, { key: "Enter" })).toBe(true);
+    const biography = await screen.findByRole("textbox", { name: "详细介绍" });
+    selectEditorText(biography);
+    fireEvent.keyDown(biography, { key: "Tab" });
+    expect(editorText(biography)).toBe(formatted);
+    const summary = screen.getByRole("textbox", { name: "摘要" });
+    selectEditorText(summary);
+    const summaryTools = within(screen.getByRole("toolbar", { name: "摘要段落格式" }));
+    await userEvent.click(summaryTools.getByRole("button", { name: "加粗" }));
+    await userEvent.selectOptions(summaryTools.getByLabelText("文字颜色"), "blue");
     await userEvent.click(screen.getByRole("button", { name: saveLabel }));
     const saved = fetchMock.mock.calls.find(([url, init]) => url === endpoint && init?.method === "PUT");
-    expect(JSON.parse(String(saved?.[1]?.body)).bio).toBe(formatted);
+    expect(JSON.parse(String(saved?.[1]?.body))).toMatchObject({ bio: formatted, text_styles: { summary: [{ from: 0, to: 2, bold: true, color: "blue" }] } });
   });
 
   it("saves the homepage avatar media id with the profile", async () => {
@@ -731,25 +733,24 @@ describe("translation editing history", () => {
       const router = createMemoryRouter([{ path: "/admin/experience/:id", element: <ContentEditPage resource="experience" /> }], { initialEntries: ["/admin/experience/5"] });
       renderWithApp(<RouterProvider router={router} />);
     }
-    await screen.findByDisplayValue("中文主内容");
-    await userEvent.click(screen.getByRole("tab", { name: "英文（辅）" }));
     const label = surface === "profile" ? "摘要" : "描述";
-    const english = screen.getByLabelText<HTMLTextAreaElement>(label);
-    fireEvent.change(english, { target: { value: "共用内容" } });
-    english.focus();
-    english.setSelectionRange(0, english.value.length);
+    await waitFor(() => expect(editorText(screen.getByLabelText(label))).toBe("中文主内容"));
+    await userEvent.click(screen.getByRole("tab", { name: "英文（辅）" }));
+    const english = screen.getByLabelText(label);
+    replaceEditorText(english, "共用内容");
+    selectEditorText(english);
     await userEvent.click(within(screen.getByLabelText(`${label}段落格式`)).getByRole("button", { name: "首行缩进" }));
-    expect(english).toHaveValue(shared);
+    expect(editorText(english)).toBe(shared);
     await userEvent.click(screen.getByRole("tab", { name: "日文（辅）" }));
-    const japanese = screen.getByLabelText<HTMLTextAreaElement>(label);
+    const japanese = screen.getByLabelText(label);
     japanese.focus();
     fireEvent.keyDown(japanese, { key: "z", ctrlKey: true });
-    expect(japanese).toHaveValue(shared);
-    fireEvent.change(japanese, { target: { value: "日本語の変更" } });
+    expect(editorText(japanese)).toBe(shared);
+    replaceEditorText(japanese, "日本語の変更");
     fireEvent.keyDown(japanese, { key: "z", ctrlKey: true });
-    expect(japanese).toHaveValue(shared);
+    expect(editorText(japanese)).toBe(shared);
     await userEvent.click(screen.getByRole("tab", { name: "英文（辅）" }));
-    expect(screen.getByLabelText(label)).toHaveValue(shared);
+    expect(editorText(screen.getByLabelText(label))).toBe(shared);
   });
 });
 
@@ -1069,6 +1070,28 @@ describe("MediaPage", () => {
 });
 
 describe("ContentEditPage", () => {
+  it.each(["projects", "writing", "talks", "experience"].flatMap((resource) => ["zh", "en", "ja"].map((locale) => [resource, locale])))("saves %s %s rich summary metadata without changing the plain text", async (resource, locale) => {
+    const key = resource === "writing" ? "excerpt" : resource === "experience" ? "description" : "summary";
+    const prose = "保留文字";
+    const text_styles = { [key]: [{ from: 0, to: 4, bold: true }] };
+    const translation = { title: "辅助标题", slug: "translation", summary: prose, excerpt: prose, description: prose, content_md: "正文", organization: "团队", period: "2021 - present", exists: true, etag: '"locale-etag"', stale: false, translation_status: "ai_draft", text_styles };
+    const detail = { id: 5, title: "中文标题", slug: "example", summary: prose, excerpt: prose, description: prose, content_md: "正文", organization: "团队", period: "2021 - present", status: "draft", text_styles, translations: { en: translation, ja: translation } };
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => new Response(JSON.stringify(init?.method === "PUT" ? { id: 5, status: "draft" } : detail), { headers: { "Content-Type": "application/json" }, status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const router = createMemoryRouter([{ path: `/admin/${resource}/:id`, element: <ContentEditPage resource={resource} /> }], { initialEntries: [`/admin/${resource}/5`] });
+    renderWithApp(<RouterProvider router={router} />);
+    await screen.findByDisplayValue("中文标题");
+    if (locale !== "zh") await userEvent.click(screen.getByRole("tab", { name: locale === "en" ? "英文（辅）" : "日文（辅）" }));
+    const label = resource === "experience" ? "描述" : "摘要";
+    const editor = screen.getByRole("textbox", { name: label });
+    selectEditorText(editor);
+    await userEvent.selectOptions(within(screen.getByRole("toolbar", { name: `${label}段落格式` })).getByLabelText("文字颜色"), "purple");
+    await userEvent.click(screen.getByRole("button", { name: locale === "zh" ? "保存草稿" : "保存人工修改" }));
+    const endpoint = `/api/admin/${resource}/5${locale === "zh" ? "" : `/translations/${locale}`}`;
+    const save = fetchMock.mock.calls.find(([url, init]) => url === endpoint && init?.method === "PUT");
+    expect(JSON.parse(String(save?.[1]?.body))).toMatchObject({ [key]: prose, text_styles: { [key]: [{ from: 0, to: 4, bold: true, color: "purple" }] } });
+  });
+
   it.each([
     ["experience", "经历"],
     ["talks", "演讲"],
@@ -1113,10 +1136,9 @@ describe("ContentEditPage", () => {
     await userEvent.type(screen.getByLabelText("技术栈 Tags"), "Go{enter}React{enter}");
     fireEvent.change(screen.getByLabelText("开始月份"), { target: { value: "2021-03" } });
     fireEvent.change(screen.getByLabelText("结束月份"), { target: { value: "2024-06" } });
-    const description = screen.getByLabelText<HTMLTextAreaElement>("描述");
-    fireEvent.change(description, { target: { value: "第一段经历\n第二段经历" } });
-    description.focus();
-    description.setSelectionRange(0, description.value.length);
+    const description = screen.getByLabelText("描述");
+    replaceEditorText(description, "第一段经历\n第二段经历");
+    selectEditorText(description);
     await userEvent.click(within(screen.getByLabelText("描述段落格式")).getByRole("button", { name: "首行缩进" }));
 
     expect(screen.getByText("2021.03 - 2024.06")).toBeInTheDocument();
@@ -1239,7 +1261,7 @@ describe("ContentEditPage", () => {
     await userEvent.type(await screen.findByLabelText("Markdown 正文"), "# 正文\n这里是文章内容。");
     await userEvent.click(screen.getByRole("button", { name: "AI 生成摘要" }));
 
-    expect(await screen.findByDisplayValue("AI 生成的文章摘要，保存前可以继续人工修改。")).toBeInTheDocument();
+    await waitFor(() => expect(editorText(screen.getByLabelText("摘要"))).toBe("AI 生成的文章摘要，保存前可以继续人工修改。"));
     expect(screen.getByText("AI 摘要已生成，请人工确认后保存。")).toBeInTheDocument();
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/admin/writing/excerpt/generate");
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.method).toBe("POST");

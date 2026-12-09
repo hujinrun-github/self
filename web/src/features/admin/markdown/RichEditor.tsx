@@ -6,17 +6,20 @@ import {
   wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/preset-commonmark";
 import { gfm, toggleStrikethroughCommand } from "@milkdown/preset-gfm";
-import { lift } from "@milkdown/prose/commands";
+import { lift, toggleMark } from "@milkdown/prose/commands";
+import { $markSchema, $remark } from "@milkdown/utils";
 import { closeHistory, redo, undo } from "@milkdown/prose/history";
 import { Slice } from "@milkdown/prose/model";
 import { EditorState, TextSelection } from "@milkdown/prose/state";
-import type { Transaction } from "@milkdown/prose/state";
+import type { SelectionBookmark, Transaction } from "@milkdown/prose/state";
 import type { EditorView, NodeView, NodeViewConstructor } from "@milkdown/prose/view";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { isSafeLink, resolveRemoteImageURL } from "../../../lib/media";
 import { FIRST_LINE_INDENT } from "../../../lib/firstLineIndent";
+import { markdownProseNodeType, proseTags, remarkMarkdownProse, type MarkdownProseKind } from "../../../lib/markdownProse";
+import { proseColor, proseHighlight } from "../../../lib/prose";
 import { normalizeLooseImageReferences } from "./markdownTools";
 import type { RichEditorHandle, RichEditorProps } from "./richEditorTypes";
 import styles from "./RichEditor.module.css";
@@ -80,6 +83,52 @@ const metadataCodeSchema = codeBlockSchema.extendSchema((previous) => (ctx) => {
 
 const richCommonmark = commonmark.filter((plugin) => !imageSchema.some((item) => item === plugin) && !codeBlockSchema.some((item) => item === plugin));
 const backgroundParagraphMeta = "rich-editor-background-paragraph";
+
+const proseRemark = $remark("safeMarkdownProse", () => remarkMarkdownProse);
+const proseMarks = (["underline", "textColor", "highlight"] as const).map((kind) => {
+  const name = markdownProseNodeType(kind);
+  return $markSchema(name, () => ({
+    attrs: { tone: { default: "", validate: "string" } },
+    parseDOM: [{
+      tag: kind === "underline" ? "u" : kind === "textColor" ? "span[data-text-color]" : "mark[data-highlight]",
+      getAttrs: (dom: HTMLElement) => {
+        const tone = dom.getAttribute(kind === "textColor" ? "data-text-color" : "data-highlight") ?? "";
+        return proseTags(kind, tone) ? { tone } : false;
+      },
+    }],
+    toDOM: (mark) => kind === "underline" ? ["u", 0] : kind === "textColor"
+      ? ["span", { "data-text-color": mark.attrs.tone, style: `color:${proseColor(mark.attrs.tone) ?? "inherit"}` }, 0]
+      : ["mark", { "data-highlight": mark.attrs.tone, style: `background-color:${proseHighlight(mark.attrs.tone) ?? "transparent"};color:inherit` }, 0],
+    parseMarkdown: {
+      match: (node) => node.type === name,
+      runner: (state, node, type) => { state.openMark(type, { tone: node.tone ?? "" }); if (node.children) state.next(node.children); state.closeMark(type); },
+    },
+    toMarkdown: { match: (mark) => mark.type.name === name, runner: (state, mark) => { state.withMark(mark, name, undefined, { tone: mark.attrs.tone }); } },
+  }));
+});
+
+function formatRichProse(view: EditorView, kind: MarkdownProseKind, tone?: string) {
+  const type = view.state.schema.marks[markdownProseNodeType(kind)];
+  if (!type) return;
+  if (kind === "underline") { toggleMark(type)(view.state, (transaction) => view.dispatch(closeHistory(transaction))); return; }
+  if (tone !== undefined && !proseTags(kind, tone)) return;
+  const { from, to, empty } = view.state.selection;
+  const transaction = closeHistory(view.state.tr);
+  if (empty) { if (tone) transaction.addStoredMark(type.create({ tone })); else transaction.removeStoredMark(type); }
+  else { transaction.removeMark(from, to, type); if (tone) transaction.addMark(from, to, type.create({ tone })); }
+  view.dispatch(transaction);
+}
+
+function clearRichFormatting(view: EditorView) {
+  const { from, to, empty } = view.state.selection;
+  const transaction = closeHistory(view.state.tr);
+  for (const name of ["strong", "emphasis", "strike_through", ...["underline", "textColor", "highlight"].map((kind) => markdownProseNodeType(kind as MarkdownProseKind))]) {
+    const type = view.state.schema.marks[name];
+    if (!type) continue;
+    if (empty) transaction.removeStoredMark(type); else transaction.removeMark(from, to, type);
+  }
+  view.dispatch(transaction);
+}
 
 function indentRichParagraphs(view: EditorView, direction: "indent" | "outdent") {
   const { state } = view;
@@ -158,6 +207,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   const serializedValueRef = useRef("");
   const pendingValueRef = useRef<string | null>(null);
   const releaseNextTab = useRef(false);
+  const rememberedSelection = useRef<SelectionBookmark | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
 
@@ -173,6 +223,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
       appliedValueRef.current = value;
       serializedValueRef.current = ctx.get(serializerCtx)(doc);
       pendingValueRef.current = null;
+      rememberedSelection.current = null;
       // An external source replacement starts a fresh history, so undo cannot resurrect stale source.
       const state = EditorState.create({ doc, schema: view.state.schema, plugins: view.state.plugins });
       view.updateState(state);
@@ -180,6 +231,14 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   }
 
   useImperativeHandle(ref, () => ({
+    rememberSelection() { editorRef.current?.action((ctx) => { rememberedSelection.current = ctx.get(editorViewCtx).state.selection.getBookmark(); }); },
+    formatProse(kind, tone) {
+      editorRef.current?.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        if (rememberedSelection.current) { view.dispatch(view.state.tr.setSelection(rememberedSelection.current.resolve(view.state.doc))); rememberedSelection.current = null; }
+        formatRichProse(view, kind, tone); view.focus();
+      });
+    },
     getSelectedText() {
       return editorRef.current?.action((ctx) => {
         const { doc, selection } = ctx.get(editorViewCtx).state;
@@ -196,7 +255,9 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           }
           return false;
         };
-        if (action === "indent" || action === "outdent") {
+        if (action === "underline") formatRichProse(view, "underline");
+        else if (action === "clearFormat") clearRichFormatting(view);
+        else if (action === "indent" || action === "outdent") {
           indentRichParagraphs(view, action);
         } else if (action === "bold") commands.call(toggleStrongCommand.key);
         else if (action === "italic") commands.call(toggleEmphasisCommand.key);
@@ -285,6 +346,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           const backgroundParagraph = transaction.getMeta(backgroundParagraphMeta) === true;
           const next = this.state.applyTransaction(transaction);
           this.updateState(next.state);
+          if (rememberedSelection.current && transaction.docChanged) rememberedSelection.current = rememberedSelection.current.map(transaction.mapping);
           if (!created || cancelled || backgroundParagraph || previousDoc.eq(next.state.doc)) return;
           const markdown = ctx.get(serializerCtx)(next.state.doc);
           if (markdown === serializedValueRef.current) return;
@@ -354,7 +416,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           },
         },
       }));
-    }).use(richCommonmark).use(gfm).use(safeImageSchema).use(metadataCodeSchema).use(history);
+    }).use(proseMarks.flat()).use(richCommonmark).use(gfm).use(proseRemark).use(safeImageSchema).use(metadataCodeSchema).use(history);
 
     const dispose = async () => {
       if (disposed) return;

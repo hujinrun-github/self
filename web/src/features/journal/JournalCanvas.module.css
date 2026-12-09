@@ -208,6 +208,20 @@
   outline: 2px solid transparent;
   line-height: 1.65;
 }
+.photoCaption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(100%, calc(16px * 1.65 * 3 + 16px));
+  padding: 8px;
+  background: #ffffffdd;
+  font-size: 16px;
+  line-height: 1.65;
+  text-align: left;
+  overflow: hidden;
+  pointer-events: none;
+}
 .element:focus-visible {
   outline: 3px solid var(--jc-accent);
 }

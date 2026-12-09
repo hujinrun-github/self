@@ -5,9 +5,11 @@ import (
 	"database/sql"
 
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 )
 
 type ProfileTranslationAdminDTO struct {
+	TextStyles        prose.Styles                    `json:"text_styles"`
 	Bio               string                          `json:"bio"`
 	ETag              *string                         `json:"etag"`
 	Exists            bool                            `json:"exists"`
@@ -38,7 +40,7 @@ func (r *Repository) profileAdminTranslations(ctx context.Context, currentSource
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT locale, translation_status, source_version, name, headline, summary, bio, seo_title, seo_description, updated_at
+		SELECT locale, translation_status, source_version, name, headline, summary, bio, seo_title, seo_description, updated_at,text_styles
 		FROM profile_translations
 		WHERE profile_id = $1
 	`, int64(1))
@@ -59,6 +61,7 @@ func (r *Repository) profileAdminTranslations(ctx context.Context, currentSource
 			summary           string
 			translationStatus string
 			updatedAt         sql.NullTime
+			textStyles        prose.Styles
 		)
 		if err := rows.Scan(
 			&locale,
@@ -71,6 +74,7 @@ func (r *Repository) profileAdminTranslations(ctx context.Context, currentSource
 			&seoTitle,
 			&seoDescription,
 			&updatedAt,
+			&textStyles,
 		); err != nil {
 			continue
 		}
@@ -80,6 +84,7 @@ func (r *Repository) profileAdminTranslations(ctx context.Context, currentSource
 		state.Name = name
 		state.Headline = headline
 		state.Summary = summary
+		state.TextStyles = textStyles
 		state.Bio = bio
 		state.Exists = true
 		state.Stale = state.SourceVersion != currentSourceVersion

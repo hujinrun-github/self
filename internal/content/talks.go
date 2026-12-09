@@ -5,35 +5,39 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"portfolio/internal/prose"
 )
 
 type TalkInput struct {
-	Title           string     `json:"title"`
-	Slug            string     `json:"slug"`
-	Summary         string     `json:"summary"`
-	CoverMediaID    *int64     `json:"cover_media_id"`
-	EventName       string     `json:"event_name"`
-	VideoURL        string     `json:"video_url"`
-	DurationMinutes *int       `json:"duration_minutes"`
-	SEOTitle        string     `json:"seo_title"`
-	SEODescription  string     `json:"seo_description"`
-	OGImageMediaID  *int64     `json:"og_image_media_id"`
-	Featured        bool       `json:"featured"`
-	PublishedAt     *time.Time `json:"published_at"`
+	TextStyles      prose.Styles `json:"text_styles,omitempty"`
+	Title           string       `json:"title"`
+	Slug            string       `json:"slug"`
+	Summary         string       `json:"summary"`
+	CoverMediaID    *int64       `json:"cover_media_id"`
+	EventName       string       `json:"event_name"`
+	VideoURL        string       `json:"video_url"`
+	DurationMinutes *int         `json:"duration_minutes"`
+	SEOTitle        string       `json:"seo_title"`
+	SEODescription  string       `json:"seo_description"`
+	OGImageMediaID  *int64       `json:"og_image_media_id"`
+	Featured        bool         `json:"featured"`
+	PublishedAt     *time.Time   `json:"published_at"`
 }
 
 type Talk struct {
-	ID              int64      `json:"id"`
-	Title           string     `json:"title"`
-	Slug            string     `json:"slug"`
-	Summary         string     `json:"summary"`
-	EventName       string     `json:"event_name"`
-	VideoURL        string     `json:"video_url"`
-	DurationMinutes *int       `json:"duration_minutes"`
-	Status          Status     `json:"status"`
-	Featured        bool       `json:"featured"`
-	SortOrder       int        `json:"sort_order"`
-	PublishedAt     *time.Time `json:"published_at"`
+	TextStyles      prose.Styles `json:"text_styles"`
+	ID              int64        `json:"id"`
+	Title           string       `json:"title"`
+	Slug            string       `json:"slug"`
+	Summary         string       `json:"summary"`
+	EventName       string       `json:"event_name"`
+	VideoURL        string       `json:"video_url"`
+	DurationMinutes *int         `json:"duration_minutes"`
+	Status          Status       `json:"status"`
+	Featured        bool         `json:"featured"`
+	SortOrder       int          `json:"sort_order"`
+	PublishedAt     *time.Time   `json:"published_at"`
 }
 
 func (r *Repository) CreateTalk(ctx context.Context, input TalkInput) (Talk, error) {
@@ -73,6 +77,9 @@ func (r *Repository) createTalkAttempt(ctx context.Context, input TalkInput) (Ta
 	if err != nil {
 		return Talk{}, err
 	}
+	if err := saveTextStyles(ctx, tx, "talks", id, input.TextStyles, map[string]string{"summary": input.Summary}); err != nil {
+		return Talk{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Talk{}, err
 	}
@@ -83,8 +90,8 @@ func (r *Repository) GetTalk(ctx context.Context, id int64) (Talk, error) {
 	var talk Talk
 	var publishedAt sql.NullTime
 	var durationMinutes sql.NullInt32
-	err := r.db.QueryRowContext(ctx, `SELECT id, title, slug, summary, event_name, video_url, duration_minutes, status, featured, sort_order, published_at FROM talks WHERE id = $1`, id).
-		Scan(&talk.ID, &talk.Title, &talk.Slug, &talk.Summary, &talk.EventName, &talk.VideoURL, &durationMinutes, &talk.Status, &talk.Featured, &talk.SortOrder, &publishedAt)
+	err := r.db.QueryRowContext(ctx, `SELECT id, title, slug, summary, event_name, video_url, duration_minutes, status, featured, sort_order, published_at, text_styles FROM talks WHERE id = $1`, id).
+		Scan(&talk.ID, &talk.Title, &talk.Slug, &talk.Summary, &talk.EventName, &talk.VideoURL, &durationMinutes, &talk.Status, &talk.Featured, &talk.SortOrder, &publishedAt, &talk.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Talk{}, ErrNotFound
@@ -108,6 +115,9 @@ func (r *Repository) UpdateTalk(ctx context.Context, id int64, input TalkInput) 
 		return Talk{}, err
 	}
 	defer tx.Rollback()
+	if err := saveTextStyles(ctx, tx, "talks", id, input.TextStyles, map[string]string{"summary": input.Summary}); err != nil {
+		return Talk{}, err
+	}
 
 	var currentSlug string
 	var status Status

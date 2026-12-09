@@ -6,6 +6,7 @@ import { DiaryEntryPage } from "./DiaryEntryPage";
 import { DiaryAdminPage } from "./DiaryAdminPage";
 import { DiaryRecorder } from "./DiaryRecorder";
 import type { DiaryEntry, DiaryNotebook } from "./types";
+import { editorText, replaceEditorText, selectEditorText } from "../../test/prose";
 
 const session = vi.hoisted(() => ({ expired: false, checking: false, setExpired: vi.fn(), listeners: new Set<() => void>() }));
 vi.mock("./useDiaryAdminSession", async () => {
@@ -125,27 +126,39 @@ describe("diary recording resource lifecycle", () => {
 });
 
 describe("diary save concurrency", () => {
+  it("autosaves formatting-only edits as metadata while keeping the searchable body plain", async () => {
+    vi.spyOn(diaryAPI, "adminBooks").mockResolvedValue({ items: [book] });
+    vi.spyOn(diaryAPI, "entry").mockResolvedValue({ ...entry, body: "记住今天" });
+    const save = vi.spyOn(diaryAPI, "saveEntry").mockImplementation(async (_id, input) => ({ ...entry, ...input, version: 2 }));
+    mountEditor("/admin/diary/entries/7");
+    selectEditorText(await screen.findByRole("textbox", { name: "日记正文" }));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "加粗" }));
+    fireEvent.change(screen.getByLabelText("文字颜色"), { target: { value: "purple" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(950); });
+    expect(save).toHaveBeenCalledWith(7, expect.objectContaining({ body: "记住今天", text_styles: { body: [{ from: 0, to: 4, bold: true, color: "purple" }] } }));
+  });
+
   it("autosaves paragraph indentation and its removal through the existing diary revision flow", async () => {
     const original = { ...entry, body: "第一段\n第二段" };
     vi.spyOn(diaryAPI, "adminBooks").mockResolvedValue({ items: [book] });
     vi.spyOn(diaryAPI, "entry").mockResolvedValue(original);
     const update = vi.spyOn(diaryAPI, "saveEntry").mockImplementation(async (_id, input) => ({ ...original, ...input, version: (input.version ?? 0) + 1 }));
     mountEditor("/admin/diary/entries/7");
-    const body = await screen.findByLabelText<HTMLTextAreaElement>("日记正文");
-    body.focus();
-    body.setSelectionRange(0, body.value.length);
+    const body = await screen.findByRole("textbox", { name: "日记正文" });
+    selectEditorText(body);
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole("button", { name: "首行缩进" }));
-    expect(body).toHaveValue("　　第一段\n　　第二段");
+    expect(editorText(body)).toBe("　　第一段\n　　第二段");
     await act(async () => { await vi.advanceTimersByTimeAsync(950); });
     expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: "　　第一段\n　　第二段", version: 1 }));
     expect(screen.getByRole("status")).toHaveTextContent("已保存于");
 
-    body.setSelectionRange(0, body.value.length);
+    selectEditorText(body);
     fireEvent.click(screen.getByRole("button", { name: "取消缩进" }));
     await act(async () => { await vi.advanceTimersByTimeAsync(950); });
     expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: original.body, version: 2 }));
-    expect(body).toHaveValue(original.body);
+    expect(editorText(body)).toBe(original.body);
   });
 
   it("creates once while typing continues, then saves the latest revision with PUT", async () => {
@@ -156,17 +169,17 @@ describe("diary save concurrency", () => {
     const view = mountEditor();
     const body = await screen.findByLabelText("日记正文");
     vi.useFakeTimers();
-    fireEvent.change(body, { target: { value: "第一版" } });
+    replaceEditorText(body, "第一版");
     await act(async () => { await vi.advanceTimersByTimeAsync(950); });
     expect(create).toHaveBeenCalledTimes(1);
-    fireEvent.change(body, { target: { value: "保存过程中继续写下的第二版" } });
+    replaceEditorText(body, "保存过程中继续写下的第二版");
     await act(async () => { await vi.advanceTimersByTimeAsync(950); });
     expect(create).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
     await act(async () => { firstSave.resolve(entry); });
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(7, expect.objectContaining({ body: "保存过程中继续写下的第二版", version: 1 }));
-    expect(screen.getByLabelText("日记正文")).toHaveValue("保存过程中继续写下的第二版");
+    expect(editorText(screen.getByLabelText("日记正文"))).toBe("保存过程中继续写下的第二版");
     expect(view.router.state.location.pathname).toBe("/admin/diary/entries/7");
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -182,7 +195,7 @@ describe("diary save concurrency", () => {
     const body = await screen.findByLabelText("日记正文");
     vi.useFakeTimers();
     fireEvent(window, new Event("online"));
-    fireEvent.change(body, { target: { value: "联网后写下的新内容" } });
+    replaceEditorText(body, "联网后写下的新内容");
     await act(async () => { await vi.advanceTimersByTimeAsync(950); });
     expect(update).toHaveBeenCalledWith(7, expect.objectContaining({ body: "联网后写下的新内容", version: 1 }));
     expect(screen.getByRole("status")).toHaveTextContent("已保存于");
@@ -227,7 +240,7 @@ describe("diary notebook navigation and logout", () => {
     const proceed = vi.fn().mockResolvedValue(undefined);
     mountEditor("/admin/diary/entries/7");
     const body = await screen.findByLabelText("日记正文");
-    fireEvent.change(body, { target: { value: "退出前还没保存的内容" } });
+    replaceEditorText(body, "退出前还没保存的内容");
     const event = new CustomEvent("portfolio:before-sign-out", { cancelable: true, detail: { proceed } });
     act(() => { expect(window.dispatchEvent(event)).toBe(false); });
     expect(event.defaultPrevented).toBe(true);
@@ -244,12 +257,12 @@ describe("diary notebook navigation and logout", () => {
     vi.spyOn(diaryAPI, "entry").mockResolvedValue(entry);
     const proceed = vi.fn().mockResolvedValue(undefined);
     mountEditor("/admin/diary/entries/7");
-    fireEvent.change(await screen.findByLabelText("日记正文"), { target: { value: "暂时留在这里的修改" } });
+    replaceEditorText(await screen.findByLabelText("日记正文"), "暂时留在这里的修改");
     const requestSignOut = () => new CustomEvent("portfolio:before-sign-out", { cancelable: true, detail: { proceed } });
     act(() => { window.dispatchEvent(requestSignOut()); });
     fireEvent.click(screen.getByRole("button", { name: "继续记录" }));
     expect(proceed).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("日记正文")).toHaveValue("暂时留在这里的修改");
+    expect(editorText(screen.getByLabelText("日记正文"))).toBe("暂时留在这里的修改");
     act(() => { window.dispatchEvent(requestSignOut()); });
     fireEvent.click(screen.getByRole("button", { name: "放弃修改并退出登录" }));
     expect(proceed).toHaveBeenCalledTimes(1);

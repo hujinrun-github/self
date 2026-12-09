@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import { isSafeLink, resolveMediaURL, resolveRemoteImageURL } from "../../lib/media";
 import type { MediaMap, MediaVariant } from "../../lib/types";
 import styles from "./MarkdownView.module.css";
+import { markdownProseComponents } from "./markdownProseComponents";
+import { markdownProseSanitizeSchema, remarkMarkdownProse } from "../../lib/markdownProse";
 
 type MarkdownViewProps = {
   headingIDs?: string[];
@@ -19,6 +21,7 @@ export function MarkdownView({ headingIDs, markdown, media }: MarkdownViewProps)
     media,
   );
   const components: Components = {
+    ...markdownProseComponents,
     a({ href, children }) {
       const resolvedHref = resolveMediaURL(href, media)?.url ?? href;
       if (!isSafeLink(resolvedHref)) {
@@ -72,8 +75,8 @@ export function MarkdownView({ headingIDs, markdown, media }: MarkdownViewProps)
     <div className={styles.prose}>
       <ReactMarkdown
         components={components}
-        rehypePlugins={[rehypeSanitize, headingTargets(headingIDs)]}
-        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeSanitize, markdownProseSanitizeSchema], headingTargets(headingIDs)]}
+        remarkPlugins={[remarkGfm, remarkMarkdownProse]}
         skipHtml
       >
         {safeMarkdown}

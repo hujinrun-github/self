@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { MarkdownView } from "../../components/markdown/MarkdownView";
+import { ProseText } from "../../components/ProseText";
+import type { ProseStyles } from "../../lib/prose";
 import { apiFetch } from "../../lib/api";
 import { usePublicPageMeta } from "./head";
 import { coerceLocale, publicLocaleCopy, withLocale, withLocaleQuery } from "./locale";
@@ -14,6 +16,7 @@ import styles from "./Public.module.css";
 type SocialLink = PublicSocialLink;
 
 type ProfilePayload = {
+  text_styles?: ProseStyles;
   avatar_media_id?: number | null;
   bio: string;
   email: string;
@@ -58,7 +61,7 @@ export function BioPage() {
           <h1>{displayName}</h1>
           <p className={styles.heroHeadline}>{displayHeadline}</p>
           <div className={styles.stack}>
-            <p className={`${styles.lede}${profile?.summary?.trim() ? ` ${styles.proseText}` : ""}`}>{displaySummary}</p>
+            <p className={`${styles.lede}${profile?.summary?.trim() ? ` ${styles.proseText}` : ""}`}><ProseText value={displaySummary} textStyles={profile?.summary?.trim() ? profile.text_styles?.summary : undefined} /></p>
             <p className={styles.bodyText}>{copy.profileDescription}</p>
           </div>
           <div className={styles.actions}>
@@ -163,7 +166,7 @@ export function ContactPage() {
           <h1>{copy.stayInTouch}</h1>
           <p className={styles.heroHeadline}>{displayHeadline}</p>
           <div className={styles.stack}>
-            <p className={`${styles.lede}${profile?.summary?.trim() ? ` ${styles.proseText}` : ""}`}>{displaySummary}</p>
+            <p className={`${styles.lede}${profile?.summary?.trim() ? ` ${styles.proseText}` : ""}`}><ProseText value={displaySummary} textStyles={profile?.summary?.trim() ? profile.text_styles?.summary : undefined} /></p>
             <p className={styles.bodyText}>{copy.contactDescription}</p>
           </div>
         </div>

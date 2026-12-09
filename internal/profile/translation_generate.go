@@ -10,6 +10,7 @@ import (
 
 	"portfolio/internal/httpserver"
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 	"portfolio/internal/storage"
 	"portfolio/internal/translation"
 )
@@ -83,6 +84,7 @@ func (r *Repository) SaveGeneratedTranslation(ctx context.Context, locale i18n.L
 
 	now := storage.NormalizeTime(r.clock())
 	err = saveTranslationWithExecer(ctx, tx, locale, current.CurrentSourceVersion, ProfileTranslationInput{
+		TextStyles: prose.Styles{}, forceDraft: true,
 		Name:           generated.Name,
 		Headline:       generated.Headline,
 		Summary:        generated.Summary,

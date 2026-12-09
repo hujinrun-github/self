@@ -160,6 +160,12 @@
   background: #fff;
 }
 
+.colorPalette { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.colorPalette button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:48px; border:1px solid #dce4ef; background:#fff; color:#31445d; border-radius:8px; font:inherit; font-size:14px; cursor:pointer; }
+.colorPalette button:hover { background:#f3f6fb; }
+.colorPalette button:last-child { grid-column:1/-1; }
+.colorPalette button span { width:18px; height:18px; border:1px solid #243b6422; border-radius:50%; flex:none; }
+
 .toolGroup {
   padding-right: 8px;
   border-right: 1px solid var(--editor-line);
@@ -1098,3 +1104,4 @@
   }
 
 }
+.previewScroll [data-prose-text-color] a { color:inherit; }

@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { apiFetch } from "../../lib/api";
+import { ProseText } from "../../components/ProseText";
+import type { ProseStyles } from "../../lib/prose";
 import { JournalHomeSection } from "../journal/JournalHomeSection";
 import { DiaryHomeSection } from "../diary/DiaryHomeSection";
 import { usePublicPageMeta } from "./head";
@@ -14,6 +16,7 @@ import { SocialLinkCard, type PublicSocialLink } from "./SocialLinkCard";
 import styles from "./Public.module.css";
 
 type Summary = {
+  text_styles?: ProseStyles;
   id: number;
   title: string;
   slug?: string;
@@ -26,6 +29,7 @@ type Term = {
 };
 
 type Experience = {
+  text_styles?: ProseStyles;
   id: number;
   period: string;
   title: string;
@@ -44,6 +48,7 @@ type HomePayload = {
 };
 
 type ProfilePreviewPayload = {
+  text_styles?: ProseStyles;
   avatar_media_id?: number | null;
   og_image_media_id?: number | null;
   seo_title?: string;
@@ -126,7 +131,7 @@ export function HomePage() {
           <p className={styles.heroHeadline}>{displayHeadline}</p>
           <div className={styles.heroIntro}>
             <p className={`${styles.lede} ${styles.heroSummary}${profile.summary?.trim() ? ` ${styles.proseText}` : ""}`} data-testid="home-profile-summary">
-              {displaySummary}
+              <ProseText value={displaySummary} textStyles={profile.summary?.trim() ? profile.text_styles?.summary : undefined} />
             </p>
             <Link className={styles.heroIntroLink} to={withLocale(locale, "/bio")}>
               {copy.aboutMore}
@@ -183,7 +188,7 @@ export function HomePage() {
                   </div>
                 ) : null}
               </div>
-              <p className={`${styles.bodyText}${item.id > 0 ? ` ${styles.proseText}` : ""}`}>{item.description}</p>
+              <p className={`${styles.bodyText}${item.id > 0 ? ` ${styles.proseText}` : ""}`}><ProseText value={item.description} textStyles={item.text_styles?.description} /></p>
             </li>
           ))}
         </ol>
@@ -203,7 +208,7 @@ export function HomePage() {
                 <div className={styles.editorialCopy}>
                   <p className={styles.previewKicker}>{copy.writing}</p>
                   <h3>{item.title}</h3>
-                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}>{item.summary}</p> : null}
+                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}><ProseText value={item.summary} textStyles={item.text_styles?.excerpt} /></p> : null}
                 </div>
                 <ArrowUpRight aria-hidden="true" size={19} />
               </Link>
@@ -239,7 +244,7 @@ export function HomePage() {
                 <div className={styles.projectCardCopy}>
                   <p className={styles.previewKicker}>{index === 0 ? design.featured : copy.projects}</p>
                   <h3>{item.title}</h3>
-                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}>{item.summary}</p> : null}
+                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}><ProseText value={item.summary} textStyles={item.text_styles?.summary} /></p> : null}
                   <span className={styles.textButton}>{design.readMore}<ArrowUpRight aria-hidden="true" size={16} /></span>
                 </div>
               </Link>

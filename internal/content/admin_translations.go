@@ -5,20 +5,22 @@ import (
 	"database/sql"
 
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 )
 
 type ProjectTranslationAdminDTO struct {
-	ContentMD         string  `json:"content_md"`
-	ETag              *string `json:"etag"`
-	Exists            bool    `json:"exists"`
-	SEODescription    string  `json:"seo_description"`
-	SEOTitle          string  `json:"seo_title"`
-	Slug              string  `json:"slug"`
-	SourceVersion     int64   `json:"source_version"`
-	Stale             bool    `json:"stale"`
-	Summary           string  `json:"summary"`
-	Title             string  `json:"title"`
-	TranslationStatus string  `json:"translation_status"`
+	TextStyles        prose.Styles `json:"text_styles"`
+	ContentMD         string       `json:"content_md"`
+	ETag              *string      `json:"etag"`
+	Exists            bool         `json:"exists"`
+	SEODescription    string       `json:"seo_description"`
+	SEOTitle          string       `json:"seo_title"`
+	Slug              string       `json:"slug"`
+	SourceVersion     int64        `json:"source_version"`
+	Stale             bool         `json:"stale"`
+	Summary           string       `json:"summary"`
+	Title             string       `json:"title"`
+	TranslationStatus string       `json:"translation_status"`
 }
 
 type ProjectAdminDTO struct {
@@ -27,17 +29,18 @@ type ProjectAdminDTO struct {
 }
 
 type WritingTranslationAdminDTO struct {
-	ContentMD         string  `json:"content_md"`
-	ETag              *string `json:"etag"`
-	Exists            bool    `json:"exists"`
-	Excerpt           string  `json:"excerpt"`
-	SEODescription    string  `json:"seo_description"`
-	SEOTitle          string  `json:"seo_title"`
-	Slug              string  `json:"slug"`
-	SourceVersion     int64   `json:"source_version"`
-	Stale             bool    `json:"stale"`
-	Title             string  `json:"title"`
-	TranslationStatus string  `json:"translation_status"`
+	TextStyles        prose.Styles `json:"text_styles"`
+	ContentMD         string       `json:"content_md"`
+	ETag              *string      `json:"etag"`
+	Exists            bool         `json:"exists"`
+	Excerpt           string       `json:"excerpt"`
+	SEODescription    string       `json:"seo_description"`
+	SEOTitle          string       `json:"seo_title"`
+	Slug              string       `json:"slug"`
+	SourceVersion     int64        `json:"source_version"`
+	Stale             bool         `json:"stale"`
+	Title             string       `json:"title"`
+	TranslationStatus string       `json:"translation_status"`
 }
 
 type WritingAdminDTO struct {
@@ -46,17 +49,18 @@ type WritingAdminDTO struct {
 }
 
 type TalkTranslationAdminDTO struct {
-	ETag              *string `json:"etag"`
-	EventName         string  `json:"event_name"`
-	Exists            bool    `json:"exists"`
-	SEODescription    string  `json:"seo_description"`
-	SEOTitle          string  `json:"seo_title"`
-	Slug              string  `json:"slug"`
-	SourceVersion     int64   `json:"source_version"`
-	Stale             bool    `json:"stale"`
-	Summary           string  `json:"summary"`
-	Title             string  `json:"title"`
-	TranslationStatus string  `json:"translation_status"`
+	TextStyles        prose.Styles `json:"text_styles"`
+	ETag              *string      `json:"etag"`
+	EventName         string       `json:"event_name"`
+	Exists            bool         `json:"exists"`
+	SEODescription    string       `json:"seo_description"`
+	SEOTitle          string       `json:"seo_title"`
+	Slug              string       `json:"slug"`
+	SourceVersion     int64        `json:"source_version"`
+	Stale             bool         `json:"stale"`
+	Summary           string       `json:"summary"`
+	Title             string       `json:"title"`
+	TranslationStatus string       `json:"translation_status"`
 }
 
 type TalkAdminDTO struct {
@@ -65,15 +69,16 @@ type TalkAdminDTO struct {
 }
 
 type ExperienceTranslationAdminDTO struct {
-	Description       string  `json:"description"`
-	ETag              *string `json:"etag"`
-	Exists            bool    `json:"exists"`
-	Organization      string  `json:"organization"`
-	Period            string  `json:"period"`
-	SourceVersion     int64   `json:"source_version"`
-	Stale             bool    `json:"stale"`
-	Title             string  `json:"title"`
-	TranslationStatus string  `json:"translation_status"`
+	TextStyles        prose.Styles `json:"text_styles"`
+	Description       string       `json:"description"`
+	ETag              *string      `json:"etag"`
+	Exists            bool         `json:"exists"`
+	Organization      string       `json:"organization"`
+	Period            string       `json:"period"`
+	SourceVersion     int64        `json:"source_version"`
+	Stale             bool         `json:"stale"`
+	Title             string       `json:"title"`
+	TranslationStatus string       `json:"translation_status"`
 }
 
 type ExperienceAdminDTO struct {
@@ -108,7 +113,7 @@ func (r *Repository) projectAdminTranslations(ctx context.Context, projectID int
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT locale, translation_status, source_version, title, slug, summary, content_md, seo_title, seo_description, updated_at
+		SELECT locale, translation_status, source_version, title, slug, summary, content_md, seo_title, seo_description, updated_at, text_styles
 		FROM project_translations
 		WHERE project_id = $1
 	`, projectID)
@@ -135,7 +140,7 @@ func (r *Repository) projectAdminTranslations(ctx context.Context, projectID int
 			&state.ContentMD,
 			&seoTitle,
 			&seoDescription,
-			&updatedAt,
+			&updatedAt, &state.TextStyles,
 		); err != nil {
 			continue
 		}
@@ -190,7 +195,7 @@ func (r *Repository) writingAdminTranslations(ctx context.Context, writingID int
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT locale, translation_status, source_version, title, slug, excerpt, content_md, seo_title, seo_description, updated_at
+		SELECT locale, translation_status, source_version, title, slug, excerpt, content_md, seo_title, seo_description, updated_at, text_styles
 		FROM writing_translations
 		WHERE writing_id = $1
 	`, writingID)
@@ -217,7 +222,7 @@ func (r *Repository) writingAdminTranslations(ctx context.Context, writingID int
 			&state.ContentMD,
 			&seoTitle,
 			&seoDescription,
-			&updatedAt,
+			&updatedAt, &state.TextStyles,
 		); err != nil {
 			continue
 		}
@@ -272,7 +277,7 @@ func (r *Repository) talkAdminTranslations(ctx context.Context, talkID int64, cu
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT locale, translation_status, source_version, title, slug, summary, event_name, seo_title, seo_description, updated_at
+		SELECT locale, translation_status, source_version, title, slug, summary, event_name, seo_title, seo_description, updated_at, text_styles
 		FROM talk_translations
 		WHERE talk_id = $1
 	`, talkID)
@@ -299,7 +304,7 @@ func (r *Repository) talkAdminTranslations(ctx context.Context, talkID int64, cu
 			&state.EventName,
 			&seoTitle,
 			&seoDescription,
-			&updatedAt,
+			&updatedAt, &state.TextStyles,
 		); err != nil {
 			continue
 		}
@@ -354,7 +359,7 @@ func (r *Repository) experienceAdminTranslations(ctx context.Context, experience
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT locale, translation_status, source_version, period, title, organization, description, updated_at
+		SELECT locale, translation_status, source_version, period, title, organization, description, updated_at, text_styles
 		FROM experience_translations
 		WHERE experience_id = $1
 	`, experienceID)
@@ -377,7 +382,7 @@ func (r *Repository) experienceAdminTranslations(ctx context.Context, experience
 			&state.Title,
 			&state.Organization,
 			&state.Description,
-			&updatedAt,
+			&updatedAt, &state.TextStyles,
 		); err != nil {
 			continue
 		}

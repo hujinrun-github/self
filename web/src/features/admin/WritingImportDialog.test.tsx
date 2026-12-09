@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithApp } from "../../test/render";
+import { editorText, selectEditorText } from "../../test/prose";
 import { WritingImportDialog } from "./WritingImportDialog";
 
 afterEach(() => {
@@ -60,9 +61,9 @@ describe("WritingImportDialog", () => {
 
     expect(await screen.findByRole("heading", { name: "导入预览" })).toBeInTheDocument();
     expect(screen.getByDisplayValue("导入标题")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("导入摘要")).toBeInTheDocument();
+    expect(editorText(screen.getByRole("textbox", { name: "摘要" }))).toBe("导入摘要");
     expect(screen.getByDisplayValue("hello-world")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("# Hello world")).toBeInTheDocument();
+    expect(editorText(await screen.findByRole("textbox", { name: "正文" }))).toBe("# Hello world");
     expect(screen.getByDisplayValue("AI, Testing")).toBeInTheDocument();
     expect(screen.getByText("images/cover.png")).toBeInTheDocument();
     expect(screen.getByText("封面图片已自动匹配。")).toBeInTheDocument();
@@ -173,20 +174,20 @@ describe("WritingImportDialog", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderWithApp(<WritingImportDialog initialPreviewToken="preview-token" mode="create" onClose={() => undefined} open />);
 
-    const body = await screen.findByLabelText<HTMLTextAreaElement>("正文");
-    const excerpt = screen.getByLabelText<HTMLTextAreaElement>("摘要");
-    for (const [input, label] of [[excerpt, "摘要段落格式"], [body, "正文段落格式"]] as const) {
-      input.focus();
-      input.setSelectionRange(0, input.value.length);
-      await userEvent.click(within(screen.getByLabelText(label)).getByRole("button", { name: "首行缩进" }));
-    }
-    expect(body).toHaveValue(formatted);
-    expect(excerpt).toHaveValue("　　摘要第一段\n　　摘要第二段");
-    body.setSelectionRange(body.value.indexOf("const keep"), body.value.indexOf("const keep"));
-    expect(fireEvent.keyDown(body, { key: "Enter" })).toBe(true);
+    const body = await screen.findByRole("textbox", { name: "正文" });
+    const excerpt = screen.getByRole("textbox", { name: "摘要" });
+    selectEditorText(excerpt);
+    await userEvent.click(within(screen.getByLabelText("摘要段落格式")).getByRole("button", { name: "首行缩进" }));
+    selectEditorText(body);
+    fireEvent.keyDown(body, { key: "Tab" });
+    expect(editorText(body)).toBe(formatted);
+    expect(editorText(excerpt)).toBe("　　摘要第一段\n　　摘要第二段");
+    selectEditorText(excerpt);
+    await userEvent.click(within(screen.getByLabelText("摘要段落格式")).getByRole("button", { name: "加粗" }));
     await userEvent.click(screen.getByRole("button", { name: "确认提交" }));
 
     const commitBody = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body));
     expect(commitBody.payload).toMatchObject({ content_md: formatted, excerpt: "　　摘要第一段\n　　摘要第二段" });
+    expect(commitBody.payload.text_styles.excerpt).toEqual(expect.arrayContaining([expect.objectContaining({ bold: true })]));
   });
 });
