@@ -1,3 +1,5 @@
+import type { ProseSpan } from "../../lib/prose";
+
 export type JournalPaper = "plain" | "ruled" | "dots";
 
 export type JournalElement = {
@@ -10,6 +12,7 @@ export type JournalElement = {
   rotation: number;
   locked: boolean;
   text?: string;
+  text_styles?: ProseSpan[];
   asset_id?: number;
   color?: string;
   font_size?: number;

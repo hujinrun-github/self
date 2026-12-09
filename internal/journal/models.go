@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"portfolio/internal/prose"
 	"unicode/utf8"
 )
 
@@ -31,21 +33,22 @@ type Scene struct {
 	Elements      []Element `json:"elements"`
 }
 type Element struct {
-	ID       string  `json:"id"`
-	Type     string  `json:"type"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	Width    float64 `json:"width"`
-	Height   float64 `json:"height"`
-	Rotation float64 `json:"rotation"`
-	Locked   bool    `json:"locked"`
-	Text     string  `json:"text,omitempty"`
-	AssetID  int64   `json:"asset_id,omitempty"`
-	Color    string  `json:"color,omitempty"`
-	FontSize float64 `json:"font_size,omitempty"`
-	Bold     bool    `json:"bold,omitempty"`
-	Italic   bool    `json:"italic,omitempty"`
-	Align    string  `json:"align,omitempty"`
+	TextStyles []prose.Span `json:"text_styles,omitempty"`
+	ID         string       `json:"id"`
+	Type       string       `json:"type"`
+	X          float64      `json:"x"`
+	Y          float64      `json:"y"`
+	Width      float64      `json:"width"`
+	Height     float64      `json:"height"`
+	Rotation   float64      `json:"rotation"`
+	Locked     bool         `json:"locked"`
+	Text       string       `json:"text,omitempty"`
+	AssetID    int64        `json:"asset_id,omitempty"`
+	Color      string       `json:"color,omitempty"`
+	FontSize   float64      `json:"font_size,omitempty"`
+	Bold       bool         `json:"bold,omitempty"`
+	Italic     bool         `json:"italic,omitempty"`
+	Align      string       `json:"align,omitempty"`
 }
 type Entry struct {
 	ID         int64      `json:"id"`
@@ -123,6 +126,9 @@ func (e *Entry) validate() (string, []int64, error) {
 			return fail()
 		}
 		if el.Align != "" && el.Align != "left" && el.Align != "center" && el.Align != "right" {
+			return fail()
+		}
+		if err := prose.Validate(el.Text, el.TextStyles); err != nil {
 			return fail()
 		}
 		switch el.Type {

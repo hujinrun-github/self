@@ -61,7 +61,7 @@ jobs:
         run: npm --prefix web ci --no-audit --no-fund
 
       - name: Run Go tests
-        run: go test ./cmd/server ./internal/config ./internal/db ./internal/httpserver ./internal/auth ./internal/site ./internal/profile ./internal/content ./internal/journal ./internal/media ./internal/backup ./cmd/migrate-sqlite-to-postgres -count=1
+        run: go test ./cmd/server ./internal/config ./internal/db ./internal/httpserver ./internal/auth ./internal/site ./internal/profile ./internal/content ./internal/prose ./internal/journal ./internal/media ./internal/backup ./cmd/migrate-sqlite-to-postgres -count=1
 
       - name: Check deployment contracts
         shell: bash

@@ -1,9 +1,13 @@
 import { rewriteRemoteImageURLs } from "../../../lib/media";
+import { FIRST_LINE_INDENT } from "../../../lib/firstLineIndent";
+import { GFM, parser } from "@lezer/markdown";
 import type { TextEdit, TextSelection } from "./editorTypes";
+import { proseOpening, proseTags, removeProseTags, type MarkdownProseKind } from "../../../lib/markdownProse";
 
 export type FormatAction =
-  | "bold" | "italic" | "strike" | "inlineCode"
+  | "bold" | "italic" | "strike" | "inlineCode" | "underline" | "clearFormat"
   | "quote" | "bulletList" | "orderedList" | "taskList"
+  | "indent" | "outdent"
   | "divider" | "heading1" | "heading2" | "heading3";
 
 const inlineFormats = {
@@ -12,6 +16,10 @@ const inlineFormats = {
   strike: { marker: "~~", placeholder: "删除线文本" },
   inlineCode: { marker: "`", placeholder: "代码" },
 } as const;
+
+// Reuse the standalone GFM parser without pulling CodeMirror's editor runtime
+// out of the lazy source-editor chunk and into every admin page.
+const markdownStructureParser = parser.configure(GFM);
 
 function normalizedSelection(value: string, selection: TextSelection): TextSelection {
   const clamp = (position: number) => Number.isFinite(position) ? Math.max(0, Math.min(value.length, Math.trunc(position))) : 0;
@@ -79,10 +87,21 @@ function wrapInline(content: string, marker: string) {
 }
 
 export function formatEdit(value: string, selection: TextSelection, action: FormatAction): TextEdit {
+  if (action === "underline" || action === "clearFormat") return markdownProseEdit(value, selection, action);
+  if (action === "indent" || action === "outdent") return markdownFirstLineIndentEdit(value, selection, action);
   const { from, to } = normalizedSelection(value, selection);
   if (action in inlineFormats) {
     const { marker, placeholder } = inlineFormats[action as keyof typeof inlineFormats];
     const selected = value.slice(from, to);
+    const opening = marker !== "`" ? selected.match(/^<[^>\r\n]+>/)?.[0] : undefined;
+    const styled = opening ? proseOpening(opening) : null;
+    const closing = styled ? `</${styled.tag}>` : "";
+    if (styled && selected.endsWith(closing)) {
+      const body = selected.slice(opening!.length, -closing.length);
+      const edit = formatEdit(body, { from: 0, to: body.length }, action);
+      const formatted = body.slice(0, edit.from) + edit.insert + body.slice(edit.to);
+      return selectedEdit(from, to, opening + formatted + closing, opening!.length + (edit.anchor ?? 0), (edit.head ?? formatted.length) - (edit.anchor ?? 0));
+    }
     if (!selected) {
       const wrapped = wrapInline(placeholder, marker);
       return selectedEdit(from, to, wrapped.insert, wrapped.offset, placeholder.length);
@@ -195,6 +214,158 @@ export function formatEdit(value: string, selection: TextSelection, action: Form
     return selectedEdit(lineFrom, lineTo, insert, placeholderOffset, placeholderLength);
   }
   return selectedEdit(lineFrom, lineTo, insert);
+}
+
+export function markdownProseEdit(value: string, selection: TextSelection, kind: MarkdownProseKind | "clearFormat", tone?: string): TextEdit {
+  const { from, to } = normalizedSelection(value, selection);
+  const noop = () => ({ from, to, insert: value.slice(from, to), anchor: from, head: to });
+  const protectedRanges: Array<[number, number]> = [];
+  const enclosingMarks: Array<{ from: number; to: number; marker: string }> = [];
+  let insideInlineCode = false;
+  markdownStructureParser.parse(value).iterate({ enter(node) {
+    if (["FencedCode", "CodeBlock", "Table"].includes(node.name)) protectedRanges.push([node.from, node.to]);
+    if (node.name === "InlineCode" && from >= node.from && to <= node.to) insideInlineCode = true;
+    if (["StrongEmphasis", "Emphasis", "Strikethrough"].includes(node.name)) {
+      const marker = value.slice(node.from, node.to).match(/^(\*\*|__|~~|\*|_)/)?.[0];
+      if (marker) enclosingMarks.push({ from: node.from, to: node.to, marker });
+    }
+  } });
+  if (insideInlineCode || protectedRanges.some(([start, end]) => from === to && from >= start && from <= end)) return noop();
+  // Source tools keep the visible text selected. A later tool must reach
+  // through other surrounding styles rather than only removing the last one.
+  const surrounding: Array<{ from: number; to: number; opening: string; closing: string; kind: MarkdownProseKind }> = [];
+  let surroundingFrom = from, surroundingTo = to;
+  let foundSurrounding = true;
+  while (from !== to && foundSurrounding) {
+    foundSurrounding = false;
+    const opening = value.slice(0, surroundingFrom).match(/<[^>\r\n]+>$/)?.[0];
+    const style = opening ? proseOpening(opening) : null;
+    const closing = style ? `</${style.tag}>` : "";
+    if (style && value.slice(surroundingTo).startsWith(closing)) {
+      surroundingFrom -= opening!.length;
+      surroundingTo += closing.length;
+      surrounding.push({ from: surroundingFrom, to: surroundingTo, opening: opening!, closing, kind: style.kind });
+      foundSurrounding = true;
+    } else {
+      const emphasis = enclosingMarks.find((mark) => mark.from + mark.marker.length === surroundingFrom && mark.to - mark.marker.length === surroundingTo);
+      if (emphasis) { surroundingFrom = emphasis.from; surroundingTo = emphasis.to; foundSurrounding = true; }
+    }
+  }
+  if (kind === "clearFormat" && (surroundingFrom !== from || surroundingTo !== to)) {
+    return selectedEdit(surroundingFrom, surroundingTo, stripInlineFormatting(value.slice(surroundingFrom, surroundingTo)));
+  }
+  const matchingStyle = surrounding.find((style) => style.kind === kind);
+  if (matchingStyle) {
+    const body = value.slice(matchingStyle.from + matchingStyle.opening.length, matchingStyle.to - matchingStyle.closing.length);
+    const tags = proseTags(matchingStyle.kind, tone);
+    if (tone !== undefined && !tags) return noop();
+    const opening = kind === "underline" ? "" : tags?.[0] ?? "";
+    const closing = kind === "underline" ? "" : tags?.[1] ?? "";
+    return selectedEdit(matchingStyle.from, matchingStyle.to, opening + body + closing,
+      opening.length + from - matchingStyle.from - matchingStyle.opening.length, to - from);
+  }
+  const outside = value.slice(0, from).match(/<[^>\r\n]+>$/)?.[0];
+  const outer = outside ? proseOpening(outside) : null;
+  const outerClose = outer ? `</${outer.tag}>` : "";
+  if (outer && value.slice(to).startsWith(outerClose) && (kind === "clearFormat" || kind === outer.kind)) {
+    const body = value.slice(from, to);
+    if (kind === "clearFormat") return selectedEdit(from - outside!.length, to + outerClose.length, stripInlineFormatting(body));
+    const tags = proseTags(kind, tone);
+    if (kind === "underline" || !tags) return selectedEdit(from - outside!.length, to + outerClose.length, body);
+    return selectedEdit(from - outside!.length, to + outerClose.length, tags[0] + body + tags[1], tags[0].length, body.length);
+  }
+  if (kind === "clearFormat" && from === to) return noop();
+  const tags = kind === "clearFormat" ? null : proseTags(kind, tone);
+  if (kind !== "clearFormat" && !tags && tone !== undefined) return noop();
+  let expandedFrom = from, expandedTo = to;
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const mark of enclosingMarks) {
+      if (mark.from + mark.marker.length === expandedFrom && mark.to - mark.marker.length === expandedTo) {
+        expandedFrom = mark.from; expandedTo = mark.to; expanded = true; break;
+      }
+    }
+  }
+  if (expandedFrom !== from || expandedTo !== to) {
+    const body = value.slice(expandedFrom, expandedTo);
+    if (kind === "clearFormat") return selectedEdit(expandedFrom, expandedTo, stripInlineFormatting(body));
+    if (tags) return selectedEdit(expandedFrom, expandedTo, tags[0] + body + tags[1], tags[0].length + from - expandedFrom, to - from);
+  }
+  const selected = value.slice(from, to) || (kind === "clearFormat" || !tags ? "" : "文字");
+  let position = from;
+  const insert = selected.split(/(\r?\n)/).map((line, index) => {
+    const start = position; position += line.length;
+    if (index % 2 || !line.trim() || protectedRanges.some(([a, b]) => start < b && position > a)) return line;
+    const atLineStart = start === value.slice(0, start).lastIndexOf("\n") + 1;
+    const parts = atLineStart ? contentParts(line) : { prefix: "", content: line };
+    const opening = parts.content.match(/^<[^>\r\n]+>/)?.[0];
+    const existing = opening ? proseOpening(opening) : null;
+    const close = existing ? `</${existing.tag}>` : "";
+    let body = parts.content;
+    if (kind === "clearFormat") return parts.prefix + stripInlineFormatting(body);
+    if (existing?.kind === kind && body.endsWith(close)) {
+      body = body.slice(opening!.length, -close.length);
+      if (kind === "underline" || !tags) return parts.prefix + body;
+    }
+    return tags ? parts.prefix + tags[0] + body + tags[1] : line;
+  }).join("");
+  if (!insert.includes("\n") && tags && insert.startsWith(tags[0]) && insert.endsWith(tags[1])) return selectedEdit(from, to, insert, tags[0].length, insert.length - tags[0].length - tags[1].length);
+  return selectedEdit(from, to, insert);
+}
+
+function stripInlineFormatting(value: string) {
+  const protectedRanges: Array<[number, number]> = [];
+  markdownStructureParser.parse(value).iterate({ enter(node) { if (["InlineCode", "FencedCode", "CodeBlock"].includes(node.name)) protectedRanges.push([node.from, node.to]); } });
+  const plain = removeProseTags(value, protectedRanges);
+  const markers: Array<[number, number]> = [];
+  markdownStructureParser.parse(plain).iterate({ enter(node) {
+    if (node.name === "EmphasisMark" || node.name === "StrikethroughMark") markers.push([node.from, node.to]);
+  } });
+  let result = plain;
+  for (const [from, to] of markers.reverse()) result = result.slice(0, from) + result.slice(to);
+  return result;
+}
+
+/** First-line indentation is literal text in ordinary, top-level paragraphs.
+ * The syntax tree keeps code, list nesting, headings and tables untouched. */
+export function markdownFirstLineIndentEdit(value: string, selection: TextSelection, direction: "indent" | "outdent"): TextEdit {
+  const { from, to } = normalizedSelection(value, selection);
+  const tree = markdownStructureParser.parse(value);
+  const changes: Array<{ from: number; to: number; insert: string }> = [];
+  const overlaps = (start: number, end: number) => from === to ? from >= start && from <= end : start < to && end > from;
+  const add = (start: number) => {
+    const existing = value.slice(start).match(/^\u3000*/)?.[0] ?? "";
+    const insert = direction === "indent" ? FIRST_LINE_INDENT : "";
+    if (existing !== insert) changes.push({ from: start, to: start + existing.length, insert });
+  };
+  let insideBlock = false;
+  tree.iterate({ enter(node) {
+    if (node.node.parent?.name !== "Document") return;
+    if (node.name === "Paragraph" && overlaps(node.from, node.to)) add(node.from);
+    if (from === to && from >= node.from && from <= node.to) insideBlock = true;
+  } });
+  if (from === to && !insideBlock) {
+    const lineStart = value.slice(0, from).lastIndexOf("\n") + 1;
+    const nextLine = value.indexOf("\n", from);
+    const lineEnd = nextLine < 0 ? value.length : nextLine;
+    if (/^[ \t\r]*$/.test(value.slice(lineStart, lineEnd)) && !/^(?: {4}|\t)/.test(value.slice(lineStart, lineEnd))) add(lineStart);
+  }
+  if (!changes.length) return { from, to, insert: value.slice(from, to), anchor: from, head: to };
+  const first = changes[0].from;
+  const last = changes.at(-1)!.to;
+  let insert = value.slice(first, last);
+  for (const change of [...changes].reverse()) insert = insert.slice(0, change.from - first) + change.insert + insert.slice(change.to - first);
+  const map = (position: number) => {
+    let offset = 0;
+    for (const change of changes) {
+      if (position < change.from) break;
+      if (position <= change.to) return change.from + offset + change.insert.length;
+      offset += change.insert.length - (change.to - change.from);
+    }
+    return position + offset;
+  };
+  return { from: first, to: last, insert, anchor: map(from), head: map(to) };
 }
 
 export function tableMarkdown(rows: number, columns: number): string {

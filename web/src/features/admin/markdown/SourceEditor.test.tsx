@@ -37,6 +37,66 @@ function setup(overrides: Partial<SourceEditorProps> = {}) {
 }
 
 describe("SourceEditor", () => {
+  it("uses Tab and Shift+Tab for undoable, idempotent paragraph indentation", async () => {
+    const editor = setup({ value: "第一段\n软换行\n\n第二段" });
+    const field = screen.getByRole("textbox", { name: editor.props.label });
+    act(() => { editor.view().dispatch({ selection: { anchor: 5 } }); editor.view().focus(); });
+    await userEvent.tab();
+    expect(editor.view().state.doc.toString()).toBe("　　第一段\n软换行\n\n第二段");
+    expect(field).toHaveFocus();
+    await userEvent.tab();
+    expect(editor.view().state.doc.toString()).toBe("　　第一段\n软换行\n\n第二段");
+    expect(field).toHaveFocus();
+    act(() => editor.ref.current!.undo());
+    expect(editor.view().state.doc.toString()).toBe("第一段\n软换行\n\n第二段");
+    await userEvent.tab();
+    await userEvent.tab({ shift: true });
+    expect(editor.view().state.doc.toString()).toBe("第一段\n软换行\n\n第二段");
+    act(() => editor.ref.current!.undo());
+    expect(editor.view().state.doc.toString()).toBe("　　第一段\n软换行\n\n第二段");
+  });
+
+  it("formats selected paragraphs without changing headings, lists, tables or code", async () => {
+    const value = "# 标题\n\n第一段\n\n- 列表\n\n```md\n代码\n```\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n第二段";
+    const editor = setup({ value });
+    act(() => { editor.view().dispatch({ selection: { anchor: 0, head: value.length } }); editor.view().focus(); });
+    await userEvent.tab();
+    expect(editor.view().state.doc.toString()).toBe(value.replace("第一段", "　　第一段").replace("第二段", "　　第二段"));
+    await userEvent.tab({ shift: true });
+    expect(editor.view().state.doc.toString()).toBe(value);
+  });
+
+  it.each(["# 标题", "- 列表", "```js\n代码\n```", "    缩进代码"])("keeps protected Markdown intact and leaves its Tab behavior available: %s", async (value) => {
+    const editor = setup({ value });
+    const after = document.createElement("button"); after.textContent = "编辑器之后"; editor.container.append(after);
+    act(() => { editor.view().dispatch({ selection: { anchor: Math.min(3, value.length) } }); editor.view().focus(); });
+    await userEvent.tab();
+    expect(editor.view().state.doc.toString()).toBe(value);
+    expect(after).toHaveFocus();
+  });
+
+  it("lets Escape then Tab or Shift+Tab leave the editor in either direction", async () => {
+    const editor = setup({ value: "普通正文" });
+    const before = document.createElement("button"); before.textContent = "编辑器之前"; editor.container.prepend(before);
+    const after = document.createElement("button"); after.textContent = "编辑器之后"; editor.container.append(after);
+    act(() => editor.view().focus());
+    await userEvent.keyboard("{Escape}");
+    await userEvent.tab();
+    expect(after).toHaveFocus();
+    act(() => editor.view().focus());
+    await userEvent.keyboard("{Escape}");
+    await userEvent.tab({ shift: true });
+    expect(before).toHaveFocus();
+    expect(editor.view().state.doc.toString()).toBe("普通正文");
+  });
+
+  it("does not intercept composition or modified Tab keys", () => {
+    const editor = setup({ value: "普通正文" });
+    const field = screen.getByRole("textbox", { name: editor.props.label });
+    expect(fireEvent.keyDown(field, { key: "Tab", isComposing: true, keyCode: 229 })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Tab", ctrlKey: true })).toBe(true);
+    expect(editor.view().state.doc.toString()).toBe("普通正文");
+  });
   it("reports all typed characters before the parent echoes the document", async () => {
     const editor = setup({ value: "" });
     await userEvent.type(screen.getByRole("textbox", { name: "Markdown 正文" }), "# 正文\n这里是文章内容。");

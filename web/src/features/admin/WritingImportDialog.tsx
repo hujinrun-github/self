@@ -1,8 +1,11 @@
 import { AlertCircle, FileText, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { ProseEditor } from "../../components/ProseEditor";
+import type { ProseSpan } from "../../lib/prose";
 import { APIRequestError } from "../../lib/api";
 import styles from "./Admin.module.css";
+import { MarkdownEditor } from "./MarkdownEditor";
 import {
   commitWritingImport,
   requestWritingImportPreview,
@@ -23,6 +26,7 @@ type WritingImportDialogProps = {
 };
 
 const emptyDraft: WritingImportParsedPayload = {
+  text_styles: {},
   content_md: "",
   excerpt: "",
   seo_description: "",
@@ -227,6 +231,8 @@ export function WritingImportDialog({
                 <Field
                   label="摘要"
                   onChange={(value) => setDraft((current) => ({ ...current, excerpt: value }))}
+                  onProseChange={(excerpt, textStyles) => setDraft((current) => ({ ...current, excerpt, text_styles: { ...current.text_styles, excerpt: textStyles } }))}
+                  textStyles={draft.text_styles?.excerpt}
                   textarea
                   value={draft.excerpt}
                 />
@@ -242,6 +248,7 @@ export function WritingImportDialog({
                 />
                 <Field
                   label="正文"
+                  markdown
                   onChange={(value) => setDraft((current) => ({ ...current, content_md: value }))}
                   textarea
                   value={draft.content_md}
@@ -310,21 +317,36 @@ export function WritingImportDialog({
 
 function Field({
   label,
+  markdown = false,
   onChange,
+  onProseChange,
   textarea = false,
+  textStyles,
   value,
 }: {
   label: string;
+  markdown?: boolean;
   onChange: (value: string) => void;
+  onProseChange?: (value: string, textStyles: ProseSpan[]) => void;
   textarea?: boolean;
+  textStyles?: ProseSpan[];
   value: string;
 }) {
   const id = `writing-import-${label.toLowerCase()}`;
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
-      {textarea ? (
-        <textarea id={id} onChange={(event) => onChange(event.target.value)} value={value} />
+      {textarea && markdown ? (
+        <MarkdownEditor id={id} label={label} value={value} onChange={onChange} />
+      ) : textarea ? (
+        <ProseEditor
+          id={id}
+          aria-label={label}
+          toolbarLabel={`${label}段落格式`}
+          textStyles={textStyles}
+          onChange={(next, nextStyles) => onProseChange ? onProseChange(next, nextStyles) : onChange(next)}
+          value={value}
+        />
       ) : (
         <input id={id} onChange={(event) => onChange(event.target.value)} type="text" value={value} />
       )}
@@ -334,6 +356,7 @@ function Field({
 
 function normalizeParsedPayload(payload: WritingImportParsedPayload): WritingImportParsedPayload {
   return {
+    text_styles: payload.text_styles ?? {},
     content_md: payload.content_md ?? "",
     cover_media_id: payload.cover_media_id,
     excerpt: payload.excerpt ?? "",

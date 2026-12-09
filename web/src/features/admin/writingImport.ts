@@ -1,9 +1,11 @@
 import { apiFetch } from "../../lib/api";
 import type { MediaMap } from "../../lib/types";
+import type { ProseStyles } from "../../lib/prose";
 
 export type WritingImportMode = "create" | "overwrite";
 
 export type WritingImportParsedPayload = {
+  text_styles?: ProseStyles;
   title: string;
   excerpt: string;
   slug: string;
@@ -36,6 +38,7 @@ export type WritingImportPreview = {
 };
 
 export type WritingImportCommittedWriting = {
+  text_styles?: ProseStyles;
   content_md: string;
   excerpt: string;
   id: number;

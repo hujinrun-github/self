@@ -28,9 +28,13 @@ import {
 } from "lucide-react";
 import type { JournalAsset, JournalElement, JournalScene } from "./types";
 import type { Locale } from "../public/locale";
+import { ProseEditor } from "../../components/ProseEditor";
+import { ProseText } from "../../components/ProseText";
+import { cleanProseSpans, type ProseSpan } from "../../lib/prose";
 import {
   expandJournalScene,
   journalElementID,
+  journalTextStyles as canvasEditorStyles,
   makeJournalElement,
   moveJournalElement,
   orientJournalScene,
@@ -385,17 +389,18 @@ function JournalCanvasSession({
     });
   }
 
-  function editText(id: string, text: string) {
+  function editText(id: string, text: string, textStyles?: ProseSpan[]) {
     if (!editable) return;
     const current = sceneRef.current;
     const element = current.elements.find((item) => item.id === id);
-    if (!element || element.locked || element.text === text) return;
+    if (!element || element.locked) return;
     const next = {
       ...current,
       elements: current.elements.map((item) =>
-        item.id === id ? { ...item, text } : item,
+        item.id === id ? { ...item, text, ...(textStyles === undefined ? { text_styles: [] } : { text_styles: textStyles, bold: false, italic: false }) } : item,
       ),
     };
+    if (sameJournalScene(current, next)) return;
     // Each input reaches the page's draft immediately; one focused typing session is one undo step.
     if (textEditID.current !== id) {
       commit(next);
@@ -404,6 +409,22 @@ function JournalCanvasSession({
       sceneRef.current = next;
       onChange?.(next);
     }
+  }
+
+  function prefixText(element: JournalElement, prefix: string) {
+    const source = element.text ?? "", sourceStyles = cleanProseSpans(source, element.text_styles);
+    const textStyles: ProseSpan[] = [];
+    let originalOffset = 0, nextOffset = 0;
+    const text = source.split("\n").map((line) => {
+      for (const span of sourceStyles) {
+        const from = Math.max(originalOffset, span.from), to = Math.min(originalOffset + line.length, span.to);
+        if (from < to) textStyles.push({ ...span, from: nextOffset + prefix.length + from - originalOffset, to: nextOffset + prefix.length + to - originalOffset });
+      }
+      originalOffset += line.length + 1;
+      nextOffset += prefix.length + line.length + 1;
+      return prefix + line;
+    }).join("\n");
+    patch(element.id, { text, text_styles: textStyles });
   }
 
   function undo() {
@@ -1020,7 +1041,12 @@ function JournalCanvasSession({
                         </div>
                       )
                     ) : (
-                      <div className={styles.elementText}>{element.text}</div>
+                      <div className={styles.elementText}><ProseText value={element.text ?? ""} textStyles={element.text_styles} /></div>
+                    )}
+                    {element.type === "photo" && element.text && Boolean(element.text_styles?.length) && (
+                      <div className={styles.photoCaption} data-testid={`journal-photo-caption-${element.id}`}>
+                        <ProseText value={element.text} textStyles={element.text_styles} />
+                      </div>
                     )}
                     {active && element.locked && (
                       <span className={styles.lockBadge} aria-hidden="true">
@@ -1187,33 +1213,44 @@ function JournalCanvasSession({
                     此元素已锁定，解锁后可以编辑。
                   </p>
                 )}
-                <label className={styles.property}>
-                  {selected.type === "photo"
-                    ? "照片说明"
-                    : selected.type === "sticker"
-                      ? "贴纸符号"
-                      : "内容"}
-                  <textarea
-                    key={selected.id}
-                    aria-label={
-                      selected.type === "photo"
-                        ? "照片说明"
-                        : selected.type === "sticker"
-                          ? "贴纸符号"
-                          : "元素内容"
-                    }
-                    value={selected.text ?? ""}
-                    disabled={!editable || selected.locked}
-                    rows={selected.type === "sticker" ? 2 : 5}
-                    maxLength={20000}
-                    onChange={(event) =>
-                      editText(selected.id, event.currentTarget.value)
-                    }
-                    onBlur={() => {
-                      textEditID.current = null;
-                    }}
-                  />
-                </label>
+                <div className={styles.property}>
+                  <label htmlFor={`${inspectorID}-element-content`}>
+                    {selected.type === "photo"
+                      ? "照片说明"
+                      : selected.type === "sticker"
+                        ? "贴纸符号"
+                        : "内容"}
+                  </label>
+                  {selected.type === "sticker" ? (
+                    <textarea
+                      key={selected.id}
+                      id={`${inspectorID}-element-content`}
+                      aria-label="贴纸符号"
+                      value={selected.text ?? ""}
+                      disabled={!editable || selected.locked}
+                      rows={2}
+                      maxLength={20000}
+                      onChange={(event) => editText(selected.id, event.currentTarget.value)}
+                      onBlur={() => { textEditID.current = null; }}
+                    />
+                  ) : (
+                    <ProseEditor
+                      key={selected.id}
+                      id={`${inspectorID}-element-content`}
+                      aria-label={selected.type === "photo" ? "照片说明" : "元素内容"}
+                      toolbarLabel={selected.type === "photo" ? "照片说明段落格式" : "元素内容段落格式"}
+                      value={selected.text ?? ""}
+                      textStyles={canvasEditorStyles(selected)}
+                      baseColor={selected.type === "note" ? "#51493e" : selected.color || "#51493e"}
+                      typingStyle={{ ...(selected.bold ? { bold: true } : {}), ...(selected.italic ? { italic: true } : {}) }}
+                      disabled={!editable || selected.locked}
+                      rows={5}
+                      maxLength={20000}
+                      onChange={(text, textStyles) => editText(selected.id, text, textStyles)}
+                      onBlur={() => { textEditID.current = null; }}
+                    />
+                  )}
+                </div>
                 {selected.type === "photo" ? (
                   <button
                     type="button"
@@ -1249,51 +1286,15 @@ function JournalCanvasSession({
                       <div className={styles.formatButtons}>
                         <button
                           type="button"
-                          aria-label="加粗"
-                          aria-pressed={!!selected.bold}
                           disabled={!editable || selected.locked}
-                          onClick={() =>
-                            patch(selected.id, { bold: !selected.bold })
-                          }
-                        >
-                          <b>B</b>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="斜体"
-                          aria-pressed={!!selected.italic}
-                          disabled={!editable || selected.locked}
-                          onClick={() =>
-                            patch(selected.id, { italic: !selected.italic })
-                          }
-                        >
-                          <i>I</i>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!editable || selected.locked}
-                          onClick={() =>
-                            patch(selected.id, {
-                              text: (selected.text || "")
-                                .split("\n")
-                                .map((line) => `• ${line}`)
-                                .join("\n"),
-                            })
-                          }
+                          onClick={() => prefixText(selected, "• ")}
                         >
                           列表
                         </button>
                         <button
                           type="button"
                           disabled={!editable || selected.locked}
-                          onClick={() =>
-                            patch(selected.id, {
-                              text: (selected.text || "")
-                                .split("\n")
-                                .map((line) => `☐ ${line}`)
-                                .join("\n"),
-                            })
-                          }
+                          onClick={() => prefixText(selected, "☐ ")}
                         >
                           待办
                         </button>
@@ -1311,12 +1312,12 @@ function JournalCanvasSession({
                         }
                       />
                       <label className={styles.property}>
-                        {selected.type === "note" ? "便签底色" : "文字颜色"}
+                        {selected.type === "note" ? "便签底色" : "整段文字颜色"}
                         <input
                           key={selected.color}
                           type="color"
                           aria-label={
-                            selected.type === "note" ? "便签底色" : "文字颜色"
+                            selected.type === "note" ? "便签底色" : "整段文字颜色"
                           }
                           defaultValue={
                             selected.color ||

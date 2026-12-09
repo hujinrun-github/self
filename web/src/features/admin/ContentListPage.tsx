@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { APIRequestError, apiFetch } from "../../lib/api";
+import { ProseText } from "../../components/ProseText";
+import type { ProseStyles } from "../../lib/prose";
 import styles from "./Admin.module.css";
 import { contentStatusLabel } from "./adminI18n";
 import { WritingImportDialog } from "./WritingImportDialog";
@@ -11,6 +13,7 @@ type Resource = "experience" | "projects" | "talks" | "writing";
 type Status = "archived" | "draft" | "published";
 
 type AdminItem = {
+  text_styles?: ProseStyles;
   description?: string;
   event_name?: string;
   excerpt?: string;
@@ -139,7 +142,7 @@ export function ContentListPage({ resource }: { resource: string }) {
                     {item.period ? <span>{item.period}</span> : null}
                   </div>
                   <h2>{item.title}</h2>
-                  <p>{summaryFor(item)}</p>
+                  <p><ProseText value={summaryFor(item)} textStyles={item.text_styles?.[typedResource === "writing" ? "excerpt" : typedResource === "experience" ? "description" : "summary"]} /></p>
                 </div>
                 <div className={styles.rowActions}>
                   <Link className={styles.iconButton} to={`/admin/${typedResource}/${item.id}`}>

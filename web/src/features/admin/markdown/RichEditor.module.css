@@ -95,6 +95,7 @@
 }
 
 .host :global(.ProseMirror) a:hover { text-decoration-color: currentColor; }
+.host :global(.ProseMirror) span[data-text-color] a { color:inherit; }
 
 .host :global(.ProseMirror) :is(ul, ol) {
   margin: 0 0 1em;

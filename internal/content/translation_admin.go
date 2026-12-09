@@ -15,6 +15,7 @@ import (
 
 	"portfolio/internal/httpserver"
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 	"portfolio/internal/storage"
 	"portfolio/internal/translation"
 )
@@ -25,12 +26,14 @@ var (
 )
 
 type ProjectTranslationInput struct {
-	Title          string `json:"title"`
-	Slug           string `json:"slug"`
-	Summary        string `json:"summary"`
-	ContentMD      string `json:"content_md"`
-	SEOTitle       string `json:"seo_title"`
-	SEODescription string `json:"seo_description"`
+	forceDraft     bool
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Slug           string       `json:"slug"`
+	Summary        string       `json:"summary"`
+	ContentMD      string       `json:"content_md"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
 }
 
 type translationSnapshot struct {
@@ -123,13 +126,17 @@ func saveProjectTranslationWithExecer(ctx context.Context, execer sqlExecer, pro
 	if err != nil {
 		return err
 	}
+	styles, err := translationTextStyles(input.TextStyles, map[string]string{"summary": input.Summary})
+	if err != nil {
+		return err
+	}
 	_, err = execer.ExecContext(ctx, `
 		INSERT INTO project_translations
-			(project_id, locale, translation_status, source_version, title, slug, summary, content_md, seo_title, seo_description, translated_at, updated_at)
+			(project_id, locale, translation_status, source_version, title, slug, summary, content_md, seo_title, seo_description, translated_at, updated_at, text_styles)
 		VALUES
-			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10)
+			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10, COALESCE($11::jsonb,'{}'::jsonb))
 		ON CONFLICT (project_id, locale) DO UPDATE SET
-			translation_status = 'ai_draft',
+			translation_status = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND project_translations.source_version = EXCLUDED.source_version AND ROW(project_translations.title,project_translations.slug,project_translations.summary,project_translations.content_md,project_translations.seo_title,project_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.summary,EXCLUDED.content_md,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN project_translations.translation_status ELSE 'ai_draft' END,
 			source_version = EXCLUDED.source_version,
 			title = EXCLUDED.title,
 			slug = EXCLUDED.slug,
@@ -137,9 +144,10 @@ func saveProjectTranslationWithExecer(ctx context.Context, execer sqlExecer, pro
 			content_md = EXCLUDED.content_md,
 			seo_title = EXCLUDED.seo_title,
 			seo_description = EXCLUDED.seo_description,
-			translated_at = NULL,
+			translated_at = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND project_translations.source_version = EXCLUDED.source_version AND ROW(project_translations.title,project_translations.slug,project_translations.summary,project_translations.content_md,project_translations.seo_title,project_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.summary,EXCLUDED.content_md,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN project_translations.translated_at ELSE NULL END,
+			text_styles = CASE WHEN $11::jsonb IS NOT NULL THEN EXCLUDED.text_styles WHEN project_translations.summary IS NOT DISTINCT FROM EXCLUDED.summary THEN project_translations.text_styles ELSE '{}'::jsonb END,
 			updated_at = EXCLUDED.updated_at
-	`, projectID, locale, sourceVersion, input.Title, slug, input.Summary, input.ContentMD, input.SEOTitle, input.SEODescription, now)
+	`, projectID, locale, sourceVersion, input.Title, slug, input.Summary, input.ContentMD, input.SEOTitle, input.SEODescription, now, styles, input.forceDraft)
 	if translationSlugUniqueViolation(err, "project_translations") {
 		return ErrSlugConflict
 	}
@@ -199,7 +207,7 @@ func writeTranslationError(w http.ResponseWriter, err error, message string) {
 		httpserver.WriteError(w, http.StatusPreconditionRequired, "precondition_required", "Translation precondition header is required", nil)
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrTranslationStale), errors.Is(err, ErrSlugConflict), errors.Is(err, translation.ErrConflict):
 		httpserver.WriteError(w, http.StatusConflict, "conflict", err.Error(), nil)
-	case errors.Is(err, ErrEmptySlug), errors.Is(err, ErrReservedSlug), errors.Is(err, ErrSlugTooLong):
+	case errors.Is(err, prose.ErrInvalidStyles), errors.Is(err, ErrEmptySlug), errors.Is(err, ErrReservedSlug), errors.Is(err, ErrSlugTooLong):
 		httpserver.WriteError(w, http.StatusBadRequest, "validation_error", err.Error(), nil)
 	case errors.Is(err, translation.ErrProviderUnavailable):
 		httpserver.WriteError(w, http.StatusServiceUnavailable, "service_unavailable", err.Error(), nil)

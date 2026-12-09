@@ -2,6 +2,8 @@ import { ArrowLeft, CalendarDays, CheckCircle2, Save, Sparkles, X } from "lucide
 import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { ProseEditor } from "../../components/ProseEditor";
+import type { ProseSpan, ProseStyles } from "../../lib/prose";
 import { APIRequestError, apiFetch } from "../../lib/api";
 import styles from "./Admin.module.css";
 import {
@@ -28,6 +30,7 @@ type CreatedContent = {
 };
 
 type ContentForm = {
+  text_styles: ProseStyles;
   body: string;
   cover: ProjectCover | null;
   demoURL: string;
@@ -48,6 +51,7 @@ type ContentForm = {
 type ProjectCover = { id: number; thumbnail: string };
 
 type TranslationState = {
+  text_styles: ProseStyles;
   content_md: string;
   description: string;
   etag: string | null;
@@ -68,6 +72,7 @@ type TranslationState = {
 const translationLocales = ["en", "ja"] as const satisfies readonly TranslationLocale[];
 
 const emptyForm: ContentForm = {
+  text_styles: {},
   body: "",
   cover: null,
   demoURL: "",
@@ -86,6 +91,7 @@ const emptyForm: ContentForm = {
 };
 
 const emptyTranslationState = (): TranslationState => ({
+  text_styles: {},
   content_md: "",
   description: "",
   etag: null,
@@ -275,7 +281,7 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
         }),
         method: "POST",
       });
-      setForm((current) => ({ ...current, summary: generated.excerpt ?? current.summary }));
+      setForm((current) => generated.excerpt === undefined ? current : ({ ...current, summary: generated.excerpt, text_styles: { ...current.text_styles, excerpt: [] } }));
       setMessage("AI 摘要已生成，请人工确认后保存。");
     } catch (error) {
       setMessage(translationActionError(error, "AI 摘要生成失败。"));
@@ -330,6 +336,11 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
 
   function update<Key extends keyof ContentForm>(key: Key, value: ContentForm[Key]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateProse(value: string, textStyles: ProseSpan[]) {
+    const key = typedResource === "experience" ? "description" : typedResource === "writing" ? "excerpt" : "summary";
+    setForm((current) => ({ ...current, summary: value, text_styles: { ...current.text_styles, [key]: textStyles } }));
   }
 
   function updateTitle(value: string) {
@@ -456,11 +467,13 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
               translation={currentTranslation}
             />
             <TranslationFields
+              key={translationLocale}
               config={config}
               locale={translationLocale!}
               resource={typedResource}
               translation={currentTranslation}
               update={(key, value) => translationLocale && updateTranslationField(translationLocale, key, value)}
+              updateProse={(key, value, textStyles) => translationLocale && setTranslations((current) => ({ ...current, [translationLocale]: { ...current[translationLocale], [key]: value, text_styles: { ...current[translationLocale].text_styles, [key]: textStyles } } }))}
             />
           </>
         ) : (
@@ -473,7 +486,7 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
           />
         )
       ) : typedResource === "experience" ? (
-        <ExperienceFields form={form} update={update} updateTitle={updateTitle} />
+        <ExperienceFields form={form} update={update} updateProse={updateProse} updateTitle={updateTitle} />
       ) : (
         <RoutableContentFields
           config={config}
@@ -482,6 +495,7 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
           onGenerateSummary={generateWritingSummary}
           resource={typedResource}
           update={update}
+          updateProse={updateProse}
           updateTitle={updateTitle}
         />
       )}
@@ -594,12 +608,14 @@ function TranslationFields({
   locale,
   translation,
   update,
+  updateProse,
 }: {
   config: ResourceConfig;
   resource: Resource;
   locale: TranslationLocale;
   translation: TranslationState;
   update: <Key extends keyof TranslationState>(key: Key, value: TranslationState[Key]) => void;
+  updateProse: (key: "description" | "excerpt" | "summary", value: string, textStyles: ProseSpan[]) => void;
 }) {
   if (resource === "experience") {
     return (
@@ -624,7 +640,7 @@ function TranslationFields({
 
         <section className={styles.formSection}>
           <h2>描述</h2>
-          <Field label="描述" onChange={(value) => update("description", value)} textarea value={translation.description} />
+          <Field label="描述" onChange={(value) => update("description", value)} onProseChange={(value, textStyles) => updateProse("description", value, textStyles)} textStyles={translation.text_styles.description} textarea value={translation.description} />
         </section>
       </>
     );
@@ -648,7 +664,7 @@ function TranslationFields({
             <Field label="Slug" onChange={(value) => update("slug", value)} value={translation.slug} />
           ) : null}
         </div>
-        <Field label={config.summaryLabel} onChange={(value) => update(summaryKey, value)} textarea value={summaryValue} />
+        <Field label={config.summaryLabel} onChange={(value) => update(summaryKey, value)} onProseChange={(value, textStyles) => updateProse(summaryKey, value, textStyles)} textStyles={translation.text_styles[summaryKey]} textarea value={summaryValue} />
       </section>
 
       {hasLocalizedBody(resource) ? (
@@ -681,6 +697,7 @@ function TranslationFields({
             <Field
               label="SEO 描述"
               onChange={(value) => update("seo_description", value)}
+              paragraphFormatting={false}
               textarea
               value={translation.seo_description}
             />
@@ -698,6 +715,7 @@ function RoutableContentFields({
   onGenerateSummary,
   resource,
   update,
+  updateProse,
   updateTitle,
 }: {
   config: ResourceConfig;
@@ -706,6 +724,7 @@ function RoutableContentFields({
   onGenerateSummary?: () => void;
   resource: Resource;
   update: <Key extends keyof ContentForm>(key: Key, value: ContentForm[Key]) => void;
+  updateProse: (value: string, textStyles: ProseSpan[]) => void;
   updateTitle: (value: string) => void;
 }) {
   const hasMarkdownBody = resource === "projects" || resource === "writing";
@@ -721,11 +740,13 @@ function RoutableContentFields({
           <WritingSummaryField
             busy={generatingSummary}
             onChange={(value) => update("summary", value)}
+            onProseChange={updateProse}
+            textStyles={form.text_styles.excerpt}
             onGenerate={onGenerateSummary}
             value={form.summary}
           />
         ) : (
-          <Field label={config.summaryLabel} onChange={(value) => update("summary", value)} textarea value={form.summary} />
+          <Field label={config.summaryLabel} onChange={(value) => update("summary", value)} onProseChange={updateProse} textStyles={form.text_styles.summary} textarea value={form.summary} />
         )}
         {resource === "writing" ? (
           <TermsInput
@@ -826,10 +847,12 @@ function ProjectCoverField({ cover, onChange }: { cover: ProjectCover | null; on
 function ExperienceFields({
   form,
   update,
+  updateProse,
   updateTitle,
 }: {
   form: ContentForm;
   update: <Key extends keyof ContentForm>(key: Key, value: ContentForm[Key]) => void;
+  updateProse: (value: string, textStyles: ProseSpan[]) => void;
   updateTitle: (value: string) => void;
 }) {
   return (
@@ -856,7 +879,7 @@ function ExperienceFields({
       </section>
       <section className={styles.formSection}>
         <h2>描述</h2>
-        <Field label="描述" onChange={(value) => update("summary", value)} textarea value={form.summary} />
+        <Field label="描述" onChange={(value) => update("summary", value)} onProseChange={updateProse} textStyles={form.text_styles.description} textarea value={form.summary} />
       </section>
     </>
   );
@@ -970,13 +993,17 @@ function displayMonth(value: string) {
 function WritingSummaryField({
   busy,
   onChange,
+  onProseChange,
   onGenerate,
   value,
+  textStyles,
 }: {
   busy: boolean;
   onChange: (value: string) => void;
+  onProseChange: (value: string, textStyles: ProseSpan[]) => void;
   onGenerate: () => void;
   value: string;
+  textStyles?: ProseSpan[];
 }) {
   const id = "writing-summary";
   return (
@@ -991,7 +1018,7 @@ function WritingSummaryField({
           </button>
         </span>
       </div>
-      <textarea id={id} onChange={(event) => onChange(event.target.value)} value={value} />
+      <ProseEditor id={id} aria-label="摘要" toolbarLabel="摘要段落格式" onChange={onProseChange ?? ((next) => onChange(next))} textStyles={textStyles} value={value} />
       <p className={styles.fieldHelp}>生成内容只会填入摘要草稿，确认无误后再保存文章。</p>
     </div>
   );
@@ -1001,16 +1028,22 @@ function Field({
   help,
   label,
   onChange,
+  onProseChange,
+  paragraphFormatting = true,
   required = false,
   textarea = false,
+  textStyles,
   type = "text",
   value,
 }: {
   help?: string;
   label: string;
   onChange: (value: string) => void;
+  onProseChange?: (value: string, textStyles: ProseSpan[]) => void;
+  paragraphFormatting?: boolean;
   required?: boolean;
   textarea?: boolean;
+  textStyles?: ProseSpan[];
   type?: string;
   value: string;
 }) {
@@ -1021,7 +1054,16 @@ function Field({
         <label htmlFor={id}>{label}</label>
         {help ? <span>{help}</span> : null}
       </div>
-      {textarea ? (
+      {textarea && paragraphFormatting ? (
+        <ProseEditor
+          id={id}
+          aria-label={label}
+          toolbarLabel={`${label}段落格式`}
+          textStyles={textStyles}
+          onChange={(next, nextStyles) => onProseChange ? onProseChange(next, nextStyles) : onChange(next)}
+          value={value}
+        />
+      ) : textarea ? (
         <textarea
           id={id}
           onChange={(event) => onChange(event.target.value)}
@@ -1172,6 +1214,7 @@ function payloadFor(resource: Resource, form: ContentForm) {
   if (resource === "experience") {
     return {
       description: form.summary,
+      text_styles: form.text_styles,
       organization: form.organization,
       period: form.period,
       techs: termsFrom(form.terms),
@@ -1181,6 +1224,7 @@ function payloadFor(resource: Resource, form: ContentForm) {
   if (resource === "projects") {
     return {
       content_md: form.body,
+      text_styles: form.text_styles,
       cover_media_id: form.cover?.id ?? null,
       demo_url: form.demoURL,
       featured: form.featured,
@@ -1195,6 +1239,7 @@ function payloadFor(resource: Resource, form: ContentForm) {
     return {
       content_md: form.body,
       excerpt: form.summary,
+      text_styles: form.text_styles,
       featured: form.featured,
       slug: form.slug,
       tags: termsFrom(form.terms),
@@ -1207,6 +1252,7 @@ function payloadFor(resource: Resource, form: ContentForm) {
     featured: form.featured,
     slug: form.slug,
     summary: form.summary,
+    text_styles: form.text_styles,
     title: form.title,
     video_url: form.videoURL,
   };
@@ -1254,6 +1300,7 @@ function translationPayloadFor(resource: Resource, translation: TranslationState
   if (resource === "projects") {
     return {
       content_md: translation.content_md,
+      text_styles: translation.text_styles,
       seo_description: translation.seo_description,
       seo_title: translation.seo_title,
       slug: translation.slug,
@@ -1265,6 +1312,7 @@ function translationPayloadFor(resource: Resource, translation: TranslationState
     return {
       content_md: translation.content_md,
       excerpt: translation.excerpt,
+      text_styles: translation.text_styles,
       seo_description: translation.seo_description,
       seo_title: translation.seo_title,
       slug: translation.slug,
@@ -1278,11 +1326,13 @@ function translationPayloadFor(resource: Resource, translation: TranslationState
       seo_title: translation.seo_title,
       slug: translation.slug,
       summary: translation.summary,
+      text_styles: translation.text_styles,
       title: translation.title,
     };
   }
   return {
     description: translation.description,
+    text_styles: translation.text_styles,
     organization: translation.organization,
     period: translation.period,
     title: translation.title,
@@ -1290,9 +1340,11 @@ function translationPayloadFor(resource: Resource, translation: TranslationState
 }
 
 function formFromResponse(resource: Resource, response: Record<string, unknown>): ContentForm {
+  const text_styles = stylesFromResponse(response.text_styles);
   if (resource === "experience") {
     return {
       ...emptyForm,
+      text_styles,
       organization: stringValue(response.organization),
       period: stringValue(response.period),
       summary: stringValue(response.description),
@@ -1304,6 +1356,7 @@ function formFromResponse(resource: Resource, response: Record<string, unknown>)
     const coverID = response.cover_media_id;
     return {
       ...emptyForm,
+      text_styles,
       body: stringValue(response.content_md),
       cover: typeof coverID === "number" && coverID > 0 ? { id: coverID, thumbnail: stringValue(response.cover_url) } : null,
       demoURL: stringValue(response.demo_url),
@@ -1318,6 +1371,7 @@ function formFromResponse(resource: Resource, response: Record<string, unknown>)
   if (resource === "writing") {
     return {
       ...emptyForm,
+      text_styles,
       body: stringValue(response.content_md),
       featured: booleanValue(response.featured),
       slug: stringValue(response.slug),
@@ -1328,6 +1382,7 @@ function formFromResponse(resource: Resource, response: Record<string, unknown>)
   }
   return {
     ...emptyForm,
+    text_styles,
     durationMinutes: numberStringValue(response.duration_minutes),
     eventName: stringValue(response.event_name),
     featured: booleanValue(response.featured),
@@ -1351,6 +1406,7 @@ function translationsFromResponse(resource: Resource, response: Record<string, u
       continue;
     }
     const current = emptyTranslationState();
+    current.text_styles = stylesFromResponse(translation.text_styles);
     current.etag = nullableStringValue(translation.etag);
     current.exists = booleanValue(translation.exists);
     current.stale = booleanValue(translation.stale);
@@ -1404,6 +1460,10 @@ function localeFromSearchParam(value: string | null): Locale {
 
 function objectValue(value: unknown) {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function stylesFromResponse(value: unknown): ProseStyles {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as ProseStyles : {};
 }
 
 function stringValue(value: unknown) {

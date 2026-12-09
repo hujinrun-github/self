@@ -1,7 +1,7 @@
 import {
   Bold, Braces, Code, Columns2, Download, Eye, FileCode2, ImagePlus, Italic,
-  Keyboard, Link2, List, ListOrdered, ListTodo, Maximize2, Minimize2, Minus, MoreHorizontal,
-  PanelLeft, PenLine, Quote, Redo2, Search, Settings2, Strikethrough, Table2, Undo2, X,
+  IndentDecrease, IndentIncrease, Keyboard, Link2, List, ListOrdered, ListTodo, Maximize2, Minimize2, Minus, MoreHorizontal,
+  Highlighter, Paintbrush, PanelLeft, PenLine, Quote, Redo2, RemoveFormatting, Search, Settings2, Strikethrough, Table2, Underline, Undo2, X,
 } from "lucide-react";
 import {
   lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -12,13 +12,16 @@ import type { EditorState } from "@codemirror/state";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { PROSE_COLORS, PROSE_HIGHLIGHTS } from "../../lib/prose";
+import { markdownProseSanitizeSchema, remarkMarkdownProse } from "../../lib/markdownProse";
+import { markdownProseComponents } from "../../components/markdown/markdownProseComponents";
 
 import { EditorMediaPanel, uploadEditorImage } from "./markdown/EditorMediaPanel";
 import type { CursorPosition, SourceEditorHandle } from "./markdown/editorTypes";
 import type { RichEditorHandle } from "./markdown/richEditorTypes";
 import {
   codeBlockMarkdown, documentStats, extractOutline, formatEdit, linkMarkdown,
-  markdownPreviewSource, tableMarkdown, type FormatAction,
+  markdownPreviewSource, markdownProseEdit, tableMarkdown, type FormatAction,
 } from "./markdown/markdownTools";
 import styles from "./markdown/MarkdownWorkspace.module.css";
 
@@ -51,6 +54,8 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
   const [followSource, setFollowSource] = useState(true);
   const [position, setPosition] = useState<CursorPosition>({ line: 1, column: 1 });
   const [dialog, setDialog] = useState<InsertKind | null>(null);
+  const [palette, setPalette] = useState<"textColor" | "highlight" | null>(null);
+  const paletteSelection = useRef<{ from: number; to: number } | null>(null);
   const [selectedText, setSelectedText] = useState("");
   const [notice, setNotice] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -130,7 +135,29 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
     if (effectiveMode === "rich") { richRef.current?.format(action); return; }
     const editor = sourceRef.current;
     if (!editor) return;
-    ensureEditing(() => editor.applyEdit(formatEdit(latestValue.current, editor.getSelection(), action)));
+    ensureEditing(() => {
+      const edit = formatEdit(latestValue.current, editor.getSelection(), action);
+      if (latestValue.current.slice(edit.from, edit.to) === edit.insert) { editor.focus(); return; }
+      editor.applyEdit(edit);
+    });
+  }
+
+  function openPalette(kind: "textColor" | "highlight") {
+    if (effectiveMode === "rich") richRef.current?.rememberSelection();
+    else paletteSelection.current = sourceRef.current?.getSelection() ?? null;
+    setMoreToolsOpen(false); setPalette(kind);
+  }
+  function applyPalette(tone?: string) {
+    if (!palette) return;
+    if (effectiveMode === "rich") richRef.current?.formatProse(palette, tone);
+    else {
+      const editor = sourceRef.current;
+      if (editor) {
+        const edit = markdownProseEdit(latestValue.current, paletteSelection.current ?? editor.getSelection(), palette, tone);
+        ensureEditing(() => { if (latestValue.current.slice(edit.from, edit.to) !== edit.insert) editor.applyEdit(edit); });
+      }
+    }
+    setPalette(null); requestAnimationFrame(focusEditor);
   }
 
   function openInsert(kind: InsertKind) {
@@ -255,9 +282,13 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
         {moreToolsOpen ? <div className={styles.moreTools} id={`${id}-more-tools`} role="toolbar" aria-label="更多 Markdown 工具">
           <label className={styles.mobileHeading}>插入标题<select aria-label="插入标题" value="" onChange={(event) => { if (event.target.value) { format(event.target.value as FormatAction); setMoreToolsOpen(false); } }}><option value="" disabled>选择层级</option><option value="heading1">一级标题</option><option value="heading2">二级标题</option><option value="heading3">三级标题</option></select></label>
           {([
+            ["indent", "首行缩进", IndentIncrease], ["outdent", "取消缩进", IndentDecrease],
+            ["underline", "下划线", Underline], ["clearFormat", "清除格式", RemoveFormatting],
             ["strike", "删除线", Strikethrough], ["inlineCode", "行内代码", Code], ["quote", "引用", Quote],
             ["bulletList", "无序列表", List], ["orderedList", "有序列表", ListOrdered], ["taskList", "任务清单", ListTodo], ["divider", "分隔线", Minus],
           ] as const).map(([action, text, Icon]) => <ToolButton key={action} label={text} caption={text} icon={Icon} onClick={() => { format(action); setMoreToolsOpen(false); }} />)}
+          <ToolButton label="文字颜色" caption="文字颜色" icon={Paintbrush} onClick={() => openPalette("textColor")} />
+          <ToolButton label="文字高亮" caption="文字高亮" icon={Highlighter} onClick={() => openPalette("highlight")} />
           {([ ["link", Link2], ["table", Table2], ["code", Braces], ["help", Keyboard] ] as const).map(([kind, Icon]) => <ToolButton key={kind} label={insertTitles[kind]} caption={insertTitles[kind]} icon={Icon} onClick={() => openInsert(kind)} />)}
           <ToolButton label="重做" caption="重做" icon={Redo2} onClick={() => { if (effectiveMode === "rich") richRef.current?.redo(); else ensureEditing(() => sourceRef.current?.redo()); setMoreToolsOpen(false); }} />
           <ToolButton label="导出 Markdown" caption="导出正文" icon={Download} onClick={exportMarkdown} />
@@ -273,10 +304,16 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
           </select>
           <ToolButton label="加粗" icon={Bold} shortcut="⌘/Ctrl B" onClick={() => format("bold")} />
           <ToolButton label="斜体" icon={Italic} shortcut="⌘/Ctrl I" onClick={() => format("italic")} />
+          <ToolButton label="下划线" icon={Underline} onClick={() => format("underline")} />
           <ToolButton label="删除线" icon={Strikethrough} onClick={() => format("strike")} />
           <ToolButton label="行内代码" icon={Code} onClick={() => format("inlineCode")} />
+          <ToolButton label="文字颜色" icon={Paintbrush} onClick={() => openPalette("textColor")} />
+          <ToolButton label="文字高亮" icon={Highlighter} onClick={() => openPalette("highlight")} />
+          <ToolButton label="清除格式" icon={RemoveFormatting} onClick={() => format("clearFormat")} />
         </div>
         <div className={styles.toolGroup}>
+          <ToolButton label="首行缩进" caption="首行缩进" icon={IndentIncrease} shortcut="Tab" onClick={() => format("indent")} />
+          <ToolButton label="取消缩进" caption="取消缩进" icon={IndentDecrease} shortcut="Shift + Tab" onClick={() => format("outdent")} />
           <ToolButton label="引用" icon={Quote} onClick={() => format("quote")} />
           <ToolButton label="无序列表" icon={List} onClick={() => format("bulletList")} />
           <ToolButton label="有序列表" icon={ListOrdered} onClick={() => format("orderedList")} />
@@ -331,7 +368,8 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
               <div className={styles.paneLabel}><span>阅读预览</span><span>与公开页面使用相同 Markdown 语法</span></div>
               <div className={styles.previewScroll} ref={previewRef}>
                 {value.trim() ? (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]} skipHtml components={{
+                  <ReactMarkdown remarkPlugins={[remarkGfm, remarkMarkdownProse]} rehypePlugins={[[rehypeSanitize, markdownProseSanitizeSchema]]} skipHtml components={{
+                    ...markdownProseComponents,
                     h1: ({ node, ...props }) => <h1 {...props} id={headingID(node?.position?.start.line)} />,
                     h2: ({ node, ...props }) => <h2 {...props} id={headingID(node?.position?.start.line)} />,
                     h3: ({ node, ...props }) => <h3 {...props} id={headingID(node?.position?.start.line)} />,
@@ -379,11 +417,17 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
         </div>, document.body,
       ) : null}
       {createPortal(workspace, workspaceHost)}
-      <p className={styles.saveHint}>{compact ? "修改后请保存正文。更多工具中可插入标题、列表、表格与链接。" : "修改后请使用页面的保存按钮。可用 ⌘ / Ctrl + F 查找，⌘ / Ctrl + Z 撤销。"}</p>
+      <p className={styles.saveHint}>{compact ? "修改后请保存正文。更多工具中可插入标题、列表、表格与链接。" : "修改后请使用页面的保存按钮。Tab 首行缩进，Shift + Tab 取消缩进；先按 Esc，再按 Tab 可移出编辑器。"}</p>
       {dialog ? <EditorDialog title={insertTitles[dialog]} onClose={() => setDialog(null)}>
         {dialog === "image" ? <EditorMediaPanel onInsert={(markdown) => insertMarkdown(markdown)} onCancel={() => setDialog(null)} />
           : dialog === "help" ? <ShortcutGuide />
             : <InsertForm key={dialog} kind={dialog} selectedText={selectedText} onCancel={() => setDialog(null)} onInsert={(markdown) => insertMarkdown(markdown, dialog !== "link")} />}
+      </EditorDialog> : null}
+      {palette ? <EditorDialog title={palette === "textColor" ? "文字颜色" : "文字高亮"} onClose={() => setPalette(null)}>
+        <div className={styles.colorPalette}>
+          {(palette === "textColor" ? PROSE_COLORS : PROSE_HIGHLIGHTS).map((tone) => <button type="button" key={tone.value} onClick={() => applyPalette(tone.value)}><span aria-hidden="true" style={{ backgroundColor: tone.color }} />{tone.label}</button>)}
+          <button type="button" onClick={() => applyPalette()}>{palette === "textColor" ? "恢复默认文字颜色" : "取消文字高亮"}</button>
+        </div>
       </EditorDialog> : null}
     </div>
   );
@@ -427,7 +471,7 @@ function InsertForm({ kind, selectedText, onInsert, onCancel }: {
 }
 
 function ShortcutGuide() {
-  return <div className={styles.guide}><p>macOS 使用 ⌘，Windows / Linux 使用 Ctrl。</p><dl>{[["加粗", "⌘ / Ctrl + B"], ["斜体", "⌘ / Ctrl + I"], ["插入链接", "⌘ / Ctrl + K"], ["查找 / 替换", "⌘ / Ctrl + F"], ["撤销", "⌘ / Ctrl + Z"], ["重做", "⌘ / Ctrl + Shift + Z"], ["退出全屏或关闭窗口", "Esc"]].map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl><p>支持标准 Markdown、表格、任务清单和围栏代码块。Tab 可移到下一个控件。</p></div>;
+  return <div className={styles.guide}><p>macOS 使用 ⌘，Windows / Linux 使用 Ctrl。</p><dl>{[["首行缩进", "Tab"], ["取消首行缩进", "Shift + Tab"], ["移到下一个控件", "Esc，再按 Tab"], ["移到上一个控件", "Esc，再按 Shift + Tab"], ["加粗", "⌘ / Ctrl + B"], ["斜体", "⌘ / Ctrl + I"], ["插入链接", "⌘ / Ctrl + K"], ["查找 / 替换", "⌘ / Ctrl + F"], ["撤销", "⌘ / Ctrl + Z"], ["重做", "⌘ / Ctrl + Shift + Z"], ["退出全屏或关闭窗口", "Esc"]].map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl><p>普通正文的 Tab 和 Shift + Tab 对当前段落或选中段落生效。列表、代码和表格保留原有键盘规则。支持标准 Markdown、表格、任务清单和围栏代码块。</p></div>;
 }
 
 function EditorDialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -479,16 +523,19 @@ function useModalFocus(ref: RefObject<HTMLDivElement | null>, active: boolean, o
         if (event.target instanceof HTMLElement && event.target.closest(".cm-editor") && node.querySelector(".cm-search")) return;
         event.preventDefault(); event.stopImmediatePropagation(); callbacks.current.onClose();
       }
-      if (event.key === "Tab") {
-        const controls = Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select, a[href], [tabindex="0"]')).filter((element) => element.getClientRects().length > 0 && !element.closest("[aria-hidden='true']"));
-        const first = controls[0], last = controls.at(-1);
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-      }
+    };
+    const onTab = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey || Array.from(document.querySelectorAll("[data-editor-modal='true']")).at(-1) !== node) return;
+      const controls = Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select, a[href], [tabindex="0"]')).filter((element) => element.getClientRects().length > 0 && !element.closest("[aria-hidden='true']"));
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keydown", onTab);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keydown", onTab);
       document.body.style.overflow = previousOverflow;
       inertStates.forEach(({ element, inert }) => { element.inert = inert; });
       if (previousFocus?.isConnected && previousFocus !== document.body)

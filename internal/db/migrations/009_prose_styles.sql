@@ -1,0 +1,11 @@
+ALTER TABLE diary_entries ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE profile ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE projects ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE writings ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE talks ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE experiences ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE profile_translations ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE project_translations ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE writing_translations ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE talk_translations ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');
+ALTER TABLE experience_translations ADD COLUMN text_styles JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(text_styles)='object');

@@ -7,6 +7,7 @@ import {
   formatEdit,
   linkMarkdown,
   markdownPreviewSource,
+  markdownProseEdit,
   tableMarkdown,
 } from "./markdownTools";
 import type { TextEdit } from "./editorTypes";
@@ -96,6 +97,82 @@ describe("Markdown formatting", () => {
     expect(formatted.slice(first.anchor, first.head)).toBe(value);
     const second = formatEdit(formatted, { from: first.anchor!, to: first.head! }, "inlineCode");
     expect(apply(formatted, second)).toBe(value);
+  });
+});
+
+describe("Markdown first-line indentation", () => {
+  it("inserts and removes canonical restricted style tags at the preserved source selection", () => {
+    const value = "选择这段正文";
+    const first = markdownProseEdit(value, { from: 0, to: 2 }, "textColor", "red");
+    const colored = apply(value, first);
+    expect(colored).toBe('<span data-text-color="red">选择</span>这段正文');
+    const same = markdownProseEdit(colored, { from: first.anchor!, to: first.head! }, "textColor", "red");
+    expect(apply(colored, same)).toBe(colored);
+    const removed = markdownProseEdit(colored, { from: first.anchor!, to: first.head! }, "textColor");
+    expect(apply(colored, removed)).toBe(value);
+    const underline = formatEdit(value, { from: 0, to: 2 }, "underline");
+    const underlined = apply(value, underline);
+    expect(underlined).toBe("<u>选择</u>这段正文");
+    expect(apply(underlined, formatEdit(underlined, { from: underline.anchor!, to: underline.head! }, "underline"))).toBe(value);
+    const bold = "**重点**正文";
+    expect(apply(bold, markdownProseEdit(bold, { from: 2, to: 4 }, "textColor", "red"))).toBe('<span data-text-color="red">**重点**</span>正文');
+    const styled = '<span data-text-color="red">重点</span>';
+    expect(apply(styled, formatEdit(styled, { from: 0, to: styled.length }, "bold"))).toBe('<span data-text-color="red">**重点**</span>');
+  });
+
+  it("clears inline styling without damaging code, list markers or heading structure", () => {
+    const value = '# 标题\n\n- **重点** <u>下划线</u> <span data-text-color="red">红字</span> `代码` `<u>行内示例</u>`\n\n```html\n<u>代码示例</u>\n```';
+    const edit = formatEdit(value, { from: 0, to: value.length }, "clearFormat");
+    expect(apply(value, edit)).toBe('# 标题\n\n- 重点 下划线 红字 `代码` `<u>行内示例</u>`\n\n```html\n<u>代码示例</u>\n```');
+  });
+
+  it("removes or recolors a source selection through nested styles and clears them together", () => {
+    const value = '<u><span data-text-color="red"><mark data-highlight="yellow">**重点**</mark></span></u>正文';
+    const from = value.indexOf("重点"), selection = { from, to: from + 2 };
+    const recolored = apply(value, markdownProseEdit(value, selection, "textColor", "blue"));
+    expect(recolored).toBe(value.replace('data-text-color="red"', 'data-text-color="blue"'));
+    const withoutColor = apply(value, markdownProseEdit(value, selection, "textColor"));
+    expect(withoutColor).toBe('<u><mark data-highlight="yellow">**重点**</mark></u>正文');
+    const withoutUnderline = apply(value, markdownProseEdit(value, selection, "underline"));
+    expect(withoutUnderline).toBe('<span data-text-color="red"><mark data-highlight="yellow">**重点**</mark></span>正文');
+    expect(apply(value, markdownProseEdit(value, selection, "clearFormat"))).toBe("重点正文");
+  });
+  it("indents only the current paragraph's first line and maps the caret", () => {
+    const value = "第一段首行\n同一段的软换行\n\n第二段";
+    const caret = value.indexOf("软换行");
+    const edit = formatEdit(value, { from: caret, to: caret }, "indent");
+    expect(apply(value, edit)).toBe("　　第一段首行\n同一段的软换行\n\n第二段");
+    expect(edit.anchor).toBe(caret + 2);
+    expect(edit.head).toBe(caret + 2);
+  });
+
+  it("handles several selected paragraphs without accumulating indentation", () => {
+    const value = "第一段\n\n第二段\n续行\n\n第三段";
+    const end = value.indexOf("第三段");
+    const first = formatEdit(value, { from: 1, to: end }, "indent");
+    const indented = apply(value, first);
+    expect(indented).toBe("　　第一段\n\n　　第二段\n续行\n\n第三段");
+    const again = formatEdit(indented, { from: first.anchor!, to: first.head! }, "indent");
+    expect(apply(indented, again)).toBe(indented);
+    const removed = formatEdit(indented, { from: first.anchor!, to: first.head! }, "outdent");
+    expect(apply(indented, removed)).toBe(value);
+  });
+
+  it("keeps lists, code, headings, tables, quotes and HTML blocks intact", () => {
+    const value = "# 标题\n\n普通段落\n\n- 列表\n  续行\n\n> 引用\n\n```md\n代码内容\n\n代码空行之后\n```\n\n    缩进代码\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n<div>HTML</div>\n\nSetext标题\n---\n\n最后一段";
+    const edit = formatEdit(value, { from: 0, to: value.length }, "indent");
+    expect(apply(value, edit)).toBe(value.replace("普通段落", "　　普通段落").replace("最后一段", "　　最后一段"));
+    const codeBlank = value.indexOf("\n\n代码空行之后") + 1;
+    expect(apply(value, formatEdit(value, { from: codeBlank, to: codeBlank }, "indent"))).toBe(value);
+  });
+
+  it("can start an empty normal paragraph without changing CRLF or neighboring structures", () => {
+    expect(apply("", formatEdit("", { from: 0, to: 0 }, "indent"))).toBe("　　");
+    const value = "# 标题\r\n\r\n正文\r\n\r\n下一段";
+    const caret = value.indexOf("正文") + 1;
+    expect(apply(value, formatEdit(value, { from: caret, to: caret }, "indent"))).toBe(value.replace("正文", "　　正文"));
+    const blank = "\n\n正文";
+    expect(apply(blank, formatEdit(blank, { from: 0, to: 0 }, "indent"))).toBe("　　\n\n正文");
   });
 });
 

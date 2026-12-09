@@ -16,6 +16,7 @@ import (
 	"portfolio/internal/httpserver"
 	"portfolio/internal/i18n"
 	"portfolio/internal/media"
+	"portfolio/internal/prose"
 	"portfolio/internal/storage"
 	"portfolio/internal/translation"
 )
@@ -49,6 +50,7 @@ type SocialLinkDTO struct {
 }
 
 type ProfileInput struct {
+	TextStyles     prose.Styles      `json:"text_styles"`
 	Name           string            `json:"name"`
 	Headline       string            `json:"headline"`
 	Summary        string            `json:"summary"`
@@ -62,6 +64,7 @@ type ProfileInput struct {
 }
 
 type ProfileAdminDTO struct {
+	TextStyles     prose.Styles                          `json:"text_styles"`
 	ID             int64                                 `json:"id"`
 	Name           string                                `json:"name"`
 	Headline       string                                `json:"headline"`
@@ -78,6 +81,7 @@ type ProfileAdminDTO struct {
 }
 
 type ProfilePublicDTO struct {
+	TextStyles       prose.Styles    `json:"text_styles"`
 	Name             string          `json:"name"`
 	Headline         string          `json:"headline"`
 	Summary          string          `json:"summary"`
@@ -130,19 +134,25 @@ func (r *Repository) SaveAdmin(ctx context.Context, input ProfileInput, ifMatch 
 	defer tx.Rollback()
 
 	var updatedAt time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT updated_at FROM profile WHERE id = $1 FOR UPDATE`, 1).Scan(&updatedAt); err != nil {
+	var previousSummary string
+	var previousStyles prose.Styles
+	if err := tx.QueryRowContext(ctx, `SELECT updated_at,summary,text_styles FROM profile WHERE id = $1 FOR UPDATE`, 1).Scan(&updatedAt, &previousSummary, &previousStyles); err != nil {
 		return err
 	}
 	current := storage.NormalizeTime(updatedAt)
 	if etagForTime(current) != ifMatch {
 		return ErrConflict
 	}
+	input.TextStyles, err = prose.Merge(input.TextStyles, previousStyles, map[string]string{"summary": previousSummary}, map[string]string{"summary": input.Summary})
+	if err != nil {
+		return err
+	}
 
 	now := storage.NormalizeTime(r.clock())
 	if !now.After(current) {
 		now = current.Add(time.Microsecond)
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE profile SET name = $1, headline = $2, summary = $3, bio = $4, avatar_media_id = $5, email = $6, seo_title = $7, seo_description = $8, og_image_media_id = $9, updated_at = $10,
+	_, err = tx.ExecContext(ctx, `UPDATE profile SET name = $1, headline = $2, summary = $3, bio = $4, avatar_media_id = $5, email = $6, seo_title = $7, seo_description = $8, og_image_media_id = $9, updated_at = $10, text_styles=$12,
 		translation_source_version = translation_source_version + CASE
 			WHEN name IS DISTINCT FROM $1
 			  OR headline IS DISTINCT FROM $2
@@ -165,6 +175,7 @@ func (r *Repository) SaveAdmin(ctx context.Context, input ProfileInput, ifMatch 
 		nullableInt64(input.OGImageMediaID),
 		now,
 		int64(1),
+		input.TextStyles,
 	)
 	if err != nil {
 		return err
@@ -275,6 +286,7 @@ func (r *Repository) GetPublicByLocale(ctx context.Context, locale i18n.Locale) 
 		return ProfilePublicDTO{}, content.LocaleMeta{}, err
 	}
 	sourceProfile := ProfilePublicDTO{
+		TextStyles:     admin.TextStyles,
 		Name:           admin.Name,
 		Headline:       admin.Headline,
 		Summary:        admin.Summary,
@@ -316,6 +328,7 @@ func (r *Repository) GetPublicByLocale(ctx context.Context, locale i18n.Locale) 
 		sourceProfile.Name = translation.Name
 		sourceProfile.Headline = translation.Headline
 		sourceProfile.Summary = translation.Summary
+		sourceProfile.TextStyles = translation.TextStyles
 		sourceProfile.Bio = translation.Bio
 		sourceProfile.SEOTitle = translation.SEOTitle
 		sourceProfile.SEODescription = translation.SEODescription
@@ -336,8 +349,8 @@ func (r *Repository) getProfile(ctx context.Context) (ProfileAdminDTO, error) {
 	var avatarID sql.NullInt64
 	var ogID sql.NullInt64
 	var updatedAt time.Time
-	err := r.db.QueryRowContext(ctx, `SELECT id, name, headline, summary, bio, avatar_media_id, email, seo_title, seo_description, og_image_media_id, updated_at FROM profile WHERE id = $1`, 1).
-		Scan(&profile.ID, &profile.Name, &profile.Headline, &profile.Summary, &profile.Bio, &avatarID, &profile.Email, &profile.SEOTitle, &profile.SEODescription, &ogID, &updatedAt)
+	err := r.db.QueryRowContext(ctx, `SELECT id, name, headline, summary, bio, avatar_media_id, email, seo_title, seo_description, og_image_media_id, updated_at,text_styles FROM profile WHERE id = $1`, 1).
+		Scan(&profile.ID, &profile.Name, &profile.Headline, &profile.Summary, &profile.Bio, &avatarID, &profile.Email, &profile.SEOTitle, &profile.SEODescription, &ogID, &updatedAt, &profile.TextStyles)
 	if err != nil {
 		return ProfileAdminDTO{}, err
 	}
@@ -371,6 +384,7 @@ func (r *Repository) getSocialLinks(ctx context.Context) ([]SocialLinkDTO, error
 }
 
 type profileTranslation struct {
+	TextStyles     prose.Styles
 	Name           string
 	Headline       string
 	Summary        string
@@ -403,13 +417,13 @@ func (r *Repository) publicLocales(ctx context.Context) ([]string, error) {
 func (r *Repository) getProfileTranslation(ctx context.Context, locale i18n.Locale) (profileTranslation, bool, error) {
 	var translation profileTranslation
 	err := r.db.QueryRowContext(ctx, `
-		SELECT name, headline, summary, bio, COALESCE(seo_title, ''), COALESCE(seo_description, '')
+		SELECT name, headline, summary, bio, COALESCE(seo_title, ''), COALESCE(seo_description, ''),text_styles
 		FROM profile_translations
 		WHERE profile_id = $1
 		  AND locale = $2
 		  AND translation_status = 'reviewed'
 		  AND source_version = (SELECT translation_source_version FROM profile WHERE id = $1)
-	`, int64(1), locale).Scan(&translation.Name, &translation.Headline, &translation.Summary, &translation.Bio, &translation.SEOTitle, &translation.SEODescription)
+	`, int64(1), locale).Scan(&translation.Name, &translation.Headline, &translation.Summary, &translation.Bio, &translation.SEOTitle, &translation.SEODescription, &translation.TextStyles)
 	if errors.Is(err, sql.ErrNoRows) {
 		return profileTranslation{}, false, nil
 	}
@@ -475,6 +489,8 @@ func RegisterAdminRoutes(r chi.Router, repo *Repository, generators ...Translati
 			httpserver.WriteError(w, http.StatusPreconditionRequired, "precondition_required", "If-Match header is required", nil)
 		case errors.Is(err, ErrConflict):
 			httpserver.WriteError(w, http.StatusConflict, "conflict", "Profile has changed", nil)
+		case errors.Is(err, prose.ErrInvalidStyles):
+			httpserver.WriteError(w, http.StatusBadRequest, "validation_error", err.Error(), nil)
 		default:
 			httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Could not save profile", nil)
 		}
@@ -547,6 +563,8 @@ func nullableInt64(value *int64) sql.NullInt64 {
 
 func writeProfileTranslationResult(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, prose.ErrInvalidStyles):
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_error", err.Error(), nil)
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, ErrNotFound):

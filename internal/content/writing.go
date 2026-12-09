@@ -5,34 +5,38 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"portfolio/internal/prose"
 )
 
 type WritingInput struct {
-	Title          string     `json:"title"`
-	Slug           string     `json:"slug"`
-	Excerpt        string     `json:"excerpt"`
-	ContentMD      string     `json:"content_md"`
-	CoverMediaID   *int64     `json:"cover_media_id"`
-	SEOTitle       string     `json:"seo_title"`
-	SEODescription string     `json:"seo_description"`
-	OGImageMediaID *int64     `json:"og_image_media_id"`
-	Featured       bool       `json:"featured"`
-	PublishedAt    *time.Time `json:"published_at"`
-	Tags           []string   `json:"tags"`
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Slug           string       `json:"slug"`
+	Excerpt        string       `json:"excerpt"`
+	ContentMD      string       `json:"content_md"`
+	CoverMediaID   *int64       `json:"cover_media_id"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
+	OGImageMediaID *int64       `json:"og_image_media_id"`
+	Featured       bool         `json:"featured"`
+	PublishedAt    *time.Time   `json:"published_at"`
+	Tags           []string     `json:"tags"`
 }
 
 type Writing struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Slug        string     `json:"slug"`
-	Excerpt     string     `json:"excerpt"`
-	ContentMD   string     `json:"content_md"`
-	Media       MediaMap   `json:"media,omitempty"`
-	Status      Status     `json:"status"`
-	Featured    bool       `json:"featured"`
-	SortOrder   int        `json:"sort_order"`
-	PublishedAt *time.Time `json:"published_at"`
-	Tags        []Term     `json:"tags"`
+	TextStyles  prose.Styles `json:"text_styles"`
+	ID          int64        `json:"id"`
+	Title       string       `json:"title"`
+	Slug        string       `json:"slug"`
+	Excerpt     string       `json:"excerpt"`
+	ContentMD   string       `json:"content_md"`
+	Media       MediaMap     `json:"media,omitempty"`
+	Status      Status       `json:"status"`
+	Featured    bool         `json:"featured"`
+	SortOrder   int          `json:"sort_order"`
+	PublishedAt *time.Time   `json:"published_at"`
+	Tags        []Term       `json:"tags"`
 }
 
 func (r *Repository) CreateWriting(ctx context.Context, input WritingInput) (Writing, error) {
@@ -93,6 +97,9 @@ func (r *Repository) createWritingAttempt(ctx context.Context, input WritingInpu
 	if err := r.replaceWritingTags(ctx, tx, id, input.Tags); err != nil {
 		return Writing{}, err
 	}
+	if err := saveTextStyles(ctx, tx, "writings", id, input.TextStyles, map[string]string{"excerpt": input.Excerpt}); err != nil {
+		return Writing{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Writing{}, err
 	}
@@ -102,8 +109,8 @@ func (r *Repository) createWritingAttempt(ctx context.Context, input WritingInpu
 func (r *Repository) GetWriting(ctx context.Context, id int64) (Writing, error) {
 	var writing Writing
 	var publishedAt sql.NullTime
-	err := r.db.QueryRowContext(ctx, `SELECT id, title, slug, excerpt, content_md, status, featured, sort_order, published_at FROM writings WHERE id = $1`, id).
-		Scan(&writing.ID, &writing.Title, &writing.Slug, &writing.Excerpt, &writing.ContentMD, &writing.Status, &writing.Featured, &writing.SortOrder, &publishedAt)
+	err := r.db.QueryRowContext(ctx, `SELECT id, title, slug, excerpt, content_md, status, featured, sort_order, published_at, text_styles FROM writings WHERE id = $1`, id).
+		Scan(&writing.ID, &writing.Title, &writing.Slug, &writing.Excerpt, &writing.ContentMD, &writing.Status, &writing.Featured, &writing.SortOrder, &publishedAt, &writing.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Writing{}, ErrNotFound
@@ -131,6 +138,9 @@ func (r *Repository) UpdateWriting(ctx context.Context, id int64, input WritingI
 		return Writing{}, err
 	}
 	defer tx.Rollback()
+	if err := saveTextStyles(ctx, tx, "writings", id, input.TextStyles, map[string]string{"excerpt": input.Excerpt}); err != nil {
+		return Writing{}, err
+	}
 
 	var currentSlug string
 	var status Status

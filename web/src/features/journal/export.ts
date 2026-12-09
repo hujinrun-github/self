@@ -2,6 +2,7 @@ import { apiFetch, APIRequestError } from "../../lib/api";
 import { journalAPI } from "./api";
 import { extractSceneText, JOURNAL_RENDER_STYLE as style } from "./scene";
 import type { JournalElement, JournalEntry, JournalScene } from "./types";
+import { proseColor, proseHighlight, proseSegments, type ProseFormat } from "../../lib/prose";
 
 function safeFilename(value: string) {
   return (
@@ -70,6 +71,7 @@ export function wrapJournalText(
 }
 
 function drawText(context: CanvasRenderingContext2D, element: JournalElement) {
+  if (element.text_styles?.length) { drawStyledText(context, element); return; }
   const size = element.font_size ?? style.fontSize;
   const padding = element.type === "note" ? style.notePadding : 0;
   const width = Math.max(1, element.width - padding * 2);
@@ -96,6 +98,52 @@ function drawText(context: CanvasRenderingContext2D, element: JournalElement) {
     (value) => context.measureText(value).width,
   )) {
     context.fillText(line, x, y);
+    y += lineHeight;
+  }
+}
+
+function drawStyledText(context: CanvasRenderingContext2D, element: JournalElement) {
+  const size = element.font_size ?? style.fontSize, padding = element.type === "note" ? style.notePadding : 0;
+  const width = Math.max(1, element.width - padding * 2), lineHeight = size * style.lineHeight;
+  const ink = element.type === "note" ? style.ink : element.color || style.ink;
+  const font = (format: ProseFormat) => `${format.italic || element.italic ? "italic " : ""}${format.bold || element.bold ? "700" : "400"} ${size}px ${format.code ? "ui-monospace, monospace" : style.fontFamily}`;
+  type Glyph = { text: string; format: ProseFormat; width: number };
+  const lines: Glyph[][] = [], segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  let line: Glyph[] = [], advance = 0;
+  const finish = () => { lines.push(line); line = []; advance = 0; };
+  for (const { text, ...format } of proseSegments(element.text ?? "", element.text_styles)) {
+    context.font = font(format);
+    for (const { segment } of segmenter.segment(text)) {
+      if (/^[\r\n]+$/.test(segment)) { finish(); continue; }
+      const glyph = { text: segment, format, width: context.measureText(segment).width };
+      if (line.length && advance + glyph.width > width) {
+        let space = -1;
+        line.forEach((item, index) => { if (item.text === " ") space = index; });
+        const tail = space > 0 ? line.slice(space + 1) : [];
+        const tailWidth = tail.reduce((sum, item) => sum + item.width, 0);
+        if (tail.length && tailWidth + glyph.width <= width) {
+          lines.push(line.slice(0, space + 1)); line = tail; advance = tailWidth;
+        } else finish();
+      }
+      line.push(glyph); advance += glyph.width;
+    }
+  }
+  finish();
+  context.textAlign = "left"; context.textBaseline = "alphabetic"; context.font = font({});
+  const metrics = context.measureText("国Mg"), ascent = metrics.fontBoundingBoxAscent || size, descent = metrics.fontBoundingBoxDescent || size * .2;
+  let y = padding + (lineHeight - ascent - descent) / 2 + ascent;
+  for (const glyphs of lines) {
+    const total = glyphs.reduce((sum, item) => sum + item.width, 0);
+    let x = padding + (element.align === "center" ? (width - total) / 2 : element.align === "right" ? width - total : 0);
+    for (const glyph of glyphs) {
+      const highlight = proseHighlight(glyph.format.highlight);
+      if (highlight) { context.fillStyle = highlight; context.fillRect(x, y - ascent, glyph.width, lineHeight); }
+      context.font = font(glyph.format); context.fillStyle = proseColor(glyph.format.color) ?? ink;
+      context.fillText(glyph.text, x, y);
+      if (glyph.format.underline) context.fillRect(x, y + Math.max(1, size * .08), glyph.width, Math.max(1, size / 18));
+      if (glyph.format.strike) context.fillRect(x, y - size * .32, glyph.width, Math.max(1, size / 18));
+      x += glyph.width;
+    }
     y += lineHeight;
   }
 }
@@ -204,6 +252,16 @@ export async function renderJournalScene(
           element.height / 2,
           element.width - 16,
         );
+      }
+      if (element.text_styles?.length && element.text) {
+        const captionHeight = Math.min(element.height, 16 * style.lineHeight * 3 + 16);
+        context.save();
+        context.translate(0, element.height - captionHeight);
+        context.fillStyle = "#ffffffdd"; context.fillRect(0, 0, element.width, captionHeight);
+        context.beginPath(); context.rect(8, 8, Math.max(1, element.width - 16), Math.max(1, captionHeight - 16)); context.clip();
+        context.translate(8, 8);
+        drawStyledText(context, { ...element, type: "text", width: Math.max(1, element.width - 16), font_size: 16, color: style.ink, bold: false, italic: false, align: "left" });
+        context.restore();
       }
     } else {
       if (element.type === "note") {

@@ -1,6 +1,8 @@
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import { type FormEvent, type InputHTMLAttributes, useEffect, useState } from "react";
 
+import { ProseEditor } from "../../components/ProseEditor";
+import type { ProseSpan, ProseStyles } from "../../lib/prose";
 import { APIRequestError, apiFetch } from "../../lib/api";
 import styles from "./Admin.module.css";
 import {
@@ -8,6 +10,7 @@ import {
   adminLocaleTabLabel,
   type TranslationLocale,
 } from "./adminI18n";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { translationActionError } from "./translationErrors";
 import { TranslationWorkflow } from "./TranslationWorkflow";
 
@@ -30,6 +33,7 @@ type LocalizedSocialLink = {
 };
 
 type ProfileForm = {
+  text_styles: ProseStyles;
   seo_title: string;
   seo_description: string;
   og_image_media_id: number | null;
@@ -43,6 +47,7 @@ type ProfileForm = {
 };
 
 type ProfileTranslation = {
+  text_styles: ProseStyles;
   seo_title: string;
   seo_description: string;
   bio: string;
@@ -62,6 +67,7 @@ type ProfileResponse = Omit<ProfileForm, "avatarMediaID"> & {
 };
 
 const emptyProfile: ProfileForm = {
+  text_styles: {},
   seo_title: "",
   seo_description: "",
   og_image_media_id: null,
@@ -75,6 +81,7 @@ const emptyProfile: ProfileForm = {
 };
 
 const emptyTranslation = (): ProfileTranslation => ({
+  text_styles: {},
   seo_title: "",
   seo_description: "",
   bio: "",
@@ -173,6 +180,7 @@ export function ProfilePage() {
       }
       await apiFetch(`/api/admin/profile/translations/${locale}`, {
         body: JSON.stringify({
+          text_styles: translation.text_styles,
           bio: translation.bio,
           seo_title: translation.seo_title,
           seo_description: translation.seo_description,
@@ -352,6 +360,7 @@ export function ProfilePage() {
 
       {currentTranslation ? (
         <ProfileTranslationEditor
+          key={translationLocale}
           generating={saving}
           locale={translationLocale!}
           onGenerate={() => translationLocale && void generateTranslation(translationLocale)}
@@ -362,6 +371,7 @@ export function ProfilePage() {
             void saveTranslation(translationLocale, "已取消发布辅助语言，可以继续修改译文。")
           }
           translation={currentTranslation}
+          updateProse={(value, textStyles) => translationLocale && setTranslations((current) => ({ ...current, [translationLocale]: { ...current[translationLocale], summary: value, text_styles: { ...current[translationLocale].text_styles, summary: textStyles } } }))}
           update={(key, value) => translationLocale && updateTranslationField(translationLocale, key, value)}
           updateSocialLink={(linkID, label) => translationLocale && updateTranslationSocialLink(translationLocale, linkID, label)}
         />
@@ -406,12 +416,15 @@ export function ProfilePage() {
               error={fieldErrors.summary}
               label="摘要"
               onChange={(value) => setProfile({ ...profile, summary: value })}
+              onProseChange={(summary, textStyles) => setProfile((current) => ({ ...current, summary, text_styles: { ...current.text_styles, summary: textStyles } }))}
+              textStyles={profile.text_styles.summary}
               textarea
               value={profile.summary}
             />
             <Field
               error={fieldErrors.bio}
               label="详细介绍"
+              markdown
               onChange={(value) => setProfile({ ...profile, bio: value })}
               textarea
               value={profile.bio}
@@ -421,7 +434,7 @@ export function ProfilePage() {
           <section className={styles.formSection}>
             <h2>首页搜索展示</h2>
             <Field label="搜索标题" helpText="留空时使用姓名、一句话介绍和作品集名称。" onChange={(value) => setProfile({ ...profile, seo_title: value })} value={profile.seo_title} />
-            <Field label="搜索描述" helpText="用自然的语句介绍你的专业方向和作品。留空时使用摘要。" onChange={(value) => setProfile({ ...profile, seo_description: value })} textarea value={profile.seo_description} />
+            <Field label="搜索描述" helpText="用自然的语句介绍你的专业方向和作品。留空时使用摘要。" onChange={(value) => setProfile({ ...profile, seo_description: value })} paragraphFormatting={false} textarea value={profile.seo_description} />
           </section>
 
           <SocialLinksEditor
@@ -463,6 +476,7 @@ function ProfileTranslationEditor({
   onSave,
   onUnpublish,
   translation,
+  updateProse,
   updateSocialLink,
   update,
 }: {
@@ -473,6 +487,7 @@ function ProfileTranslationEditor({
   onSave: () => void;
   onUnpublish: () => void;
   translation: ProfileTranslation;
+  updateProse: (value: string, textStyles: ProseSpan[]) => void;
   updateSocialLink: (linkID: number, label: string) => void;
   update: <Key extends keyof ProfileTranslation>(key: Key, value: ProfileTranslation[Key]) => void;
 }) {
@@ -503,14 +518,14 @@ function ProfileTranslationEditor({
 
       <section className={styles.formSection}>
         <h2>辅助语言文案</h2>
-        <Field label="摘要" onChange={(value) => update("summary", value)} textarea value={translation.summary} />
-        <Field label="详细介绍" onChange={(value) => update("bio", value)} textarea value={translation.bio} />
+        <Field label="摘要" onChange={(value) => update("summary", value)} onProseChange={updateProse} textStyles={translation.text_styles.summary} textarea value={translation.summary} />
+        <Field label="详细介绍" markdown onChange={(value) => update("bio", value)} textarea value={translation.bio} />
       </section>
 
       <section className={styles.formSection}>
         <h2>首页搜索展示</h2>
         <Field label="搜索标题" onChange={(value) => update("seo_title", value)} value={translation.seo_title} />
-        <Field label="搜索描述" onChange={(value) => update("seo_description", value)} textarea value={translation.seo_description} />
+        <Field label="搜索描述" onChange={(value) => update("seo_description", value)} paragraphFormatting={false} textarea value={translation.seo_description} />
       </section>
 
       <section className={styles.formSection}>
@@ -546,6 +561,7 @@ async function loadProfile() {
 function profileFormFromResponse(body: ProfileResponse): ProfileForm {
   return {
     ...emptyProfile,
+    text_styles: body.text_styles ?? {},
     seo_title: body.seo_title ?? "",
     seo_description: body.seo_description ?? "",
     og_image_media_id: body.og_image_media_id ?? null,
@@ -590,6 +606,7 @@ function profileTranslationsFrom(body: ProfileResponse): Record<TranslationLocal
   for (const locale of ["en", "ja"] as const satisfies readonly TranslationLocale[]) {
     const translation = body.translations?.[locale];
     next[locale] = {
+      text_styles: translation?.text_styles ?? {},
       seo_title: typeof translation?.seo_title === "string" ? translation.seo_title : "",
       seo_description: typeof translation?.seo_description === "string" ? translation.seo_description : "",
       bio: typeof translation?.bio === "string" ? translation.bio : "",
@@ -632,9 +649,13 @@ function Field({
   id,
   inputMode,
   label,
+  markdown = false,
   onChange,
+  onProseChange,
+  paragraphFormatting = true,
   placeholder,
   textarea = false,
+  textStyles,
   value,
 }: {
   error?: string;
@@ -642,16 +663,32 @@ function Field({
   id?: string;
   inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
   label: string;
+  markdown?: boolean;
   onChange: (value: string) => void;
+  onProseChange?: (value: string, textStyles: ProseSpan[]) => void;
+  paragraphFormatting?: boolean;
   placeholder?: string;
   textarea?: boolean;
+  textStyles?: ProseSpan[];
   value: string;
 }) {
   const fieldID = id ?? label.toLowerCase().replaceAll(" ", "-");
   return (
     <div className={styles.field}>
       <label htmlFor={fieldID}>{label}</label>
-      {textarea ? (
+      {textarea && markdown ? (
+        <MarkdownEditor id={fieldID} label={label} value={value} onChange={onChange} />
+      ) : textarea && paragraphFormatting ? (
+        <ProseEditor
+          id={fieldID}
+          aria-label={label}
+          toolbarLabel={`${label}段落格式`}
+          textStyles={textStyles}
+          onChange={(next, nextStyles) => onProseChange ? onProseChange(next, nextStyles) : onChange(next)}
+          placeholder={placeholder}
+          value={value}
+        />
+      ) : textarea ? (
         <textarea id={fieldID} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} value={value} />
       ) : (
         <input

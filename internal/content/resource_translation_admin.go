@@ -14,6 +14,7 @@ import (
 
 	"portfolio/internal/httpserver"
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 	"portfolio/internal/translation"
 )
 
@@ -26,28 +27,34 @@ type ContentTranslationGenerator interface {
 }
 
 type WritingTranslationInput struct {
-	Title          string `json:"title"`
-	Slug           string `json:"slug"`
-	Excerpt        string `json:"excerpt"`
-	ContentMD      string `json:"content_md"`
-	SEOTitle       string `json:"seo_title"`
-	SEODescription string `json:"seo_description"`
+	forceDraft     bool
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Slug           string       `json:"slug"`
+	Excerpt        string       `json:"excerpt"`
+	ContentMD      string       `json:"content_md"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
 }
 
 type TalkTranslationInput struct {
-	Title          string `json:"title"`
-	Slug           string `json:"slug"`
-	Summary        string `json:"summary"`
-	EventName      string `json:"event_name"`
-	SEOTitle       string `json:"seo_title"`
-	SEODescription string `json:"seo_description"`
+	forceDraft     bool
+	TextStyles     prose.Styles `json:"text_styles,omitempty"`
+	Title          string       `json:"title"`
+	Slug           string       `json:"slug"`
+	Summary        string       `json:"summary"`
+	EventName      string       `json:"event_name"`
+	SEOTitle       string       `json:"seo_title"`
+	SEODescription string       `json:"seo_description"`
 }
 
 type ExperienceTranslationInput struct {
-	Period       string `json:"period"`
-	Title        string `json:"title"`
-	Organization string `json:"organization"`
-	Description  string `json:"description"`
+	forceDraft   bool
+	TextStyles   prose.Styles `json:"text_styles,omitempty"`
+	Period       string       `json:"period"`
+	Title        string       `json:"title"`
+	Organization string       `json:"organization"`
+	Description  string       `json:"description"`
 }
 
 type queryRower interface {
@@ -150,13 +157,17 @@ func saveWritingTranslationWithExecer(ctx context.Context, execer sqlExecer, wri
 	if err != nil {
 		return err
 	}
+	styles, err := translationTextStyles(input.TextStyles, map[string]string{"excerpt": input.Excerpt})
+	if err != nil {
+		return err
+	}
 	_, err = execer.ExecContext(ctx, `
 		INSERT INTO writing_translations
-			(writing_id, locale, translation_status, source_version, title, slug, excerpt, content_md, seo_title, seo_description, translated_at, updated_at)
+			(writing_id, locale, translation_status, source_version, title, slug, excerpt, content_md, seo_title, seo_description, translated_at, updated_at, text_styles)
 		VALUES
-			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10)
+			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10, COALESCE($11::jsonb,'{}'::jsonb))
 		ON CONFLICT (writing_id, locale) DO UPDATE SET
-			translation_status = 'ai_draft',
+			translation_status = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND writing_translations.source_version = EXCLUDED.source_version AND ROW(writing_translations.title,writing_translations.slug,writing_translations.excerpt,writing_translations.content_md,writing_translations.seo_title,writing_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.excerpt,EXCLUDED.content_md,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN writing_translations.translation_status ELSE 'ai_draft' END,
 			source_version = EXCLUDED.source_version,
 			title = EXCLUDED.title,
 			slug = EXCLUDED.slug,
@@ -164,9 +175,10 @@ func saveWritingTranslationWithExecer(ctx context.Context, execer sqlExecer, wri
 			content_md = EXCLUDED.content_md,
 			seo_title = EXCLUDED.seo_title,
 			seo_description = EXCLUDED.seo_description,
-			translated_at = NULL,
+			translated_at = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND writing_translations.source_version = EXCLUDED.source_version AND ROW(writing_translations.title,writing_translations.slug,writing_translations.excerpt,writing_translations.content_md,writing_translations.seo_title,writing_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.excerpt,EXCLUDED.content_md,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN writing_translations.translated_at ELSE NULL END,
+			text_styles = CASE WHEN $11::jsonb IS NOT NULL THEN EXCLUDED.text_styles WHEN writing_translations.excerpt IS NOT DISTINCT FROM EXCLUDED.excerpt THEN writing_translations.text_styles ELSE '{}'::jsonb END,
 			updated_at = EXCLUDED.updated_at
-	`, writingID, locale, sourceVersion, input.Title, slug, input.Excerpt, input.ContentMD, input.SEOTitle, input.SEODescription, now)
+	`, writingID, locale, sourceVersion, input.Title, slug, input.Excerpt, input.ContentMD, input.SEOTitle, input.SEODescription, now, styles, input.forceDraft)
 	if translationSlugUniqueViolation(err, "writing_translations") {
 		return ErrSlugConflict
 	}
@@ -270,6 +282,8 @@ func (r *Repository) SaveGeneratedWritingTranslation(ctx context.Context, writin
 
 	now := normalizeTime(r.clock())
 	err = saveWritingTranslationWithExecer(ctx, tx, writingID, locale, current.CurrentSourceVersion, WritingTranslationInput{
+		forceDraft:     true,
+		TextStyles:     prose.Styles{},
 		Title:          generated.Title,
 		Slug:           generated.Slug,
 		Excerpt:        generated.Excerpt,
@@ -322,7 +336,7 @@ func generateWritingExcerptHandler(generator ContentTranslationGenerator) http.H
 			return
 		}
 		source = normalizeWritingExcerptSource(source)
-		if source.Title == "" && source.ContentMD == "" {
+		if source.Title == "" && strings.TrimSpace(source.ContentMD) == "" {
 			httpserver.WriteError(w, http.StatusBadRequest, "validation_error", "Writing title or markdown body is required", nil)
 			return
 		}
@@ -338,7 +352,6 @@ func generateWritingExcerptHandler(generator ContentTranslationGenerator) http.H
 
 func normalizeWritingExcerptSource(source translation.WritingExcerptSource) translation.WritingExcerptSource {
 	source.Title = strings.TrimSpace(source.Title)
-	source.ContentMD = strings.TrimSpace(source.ContentMD)
 	tags := make([]string, 0, len(source.Tags))
 	for _, tag := range source.Tags {
 		if normalized := strings.TrimSpace(tag); normalized != "" {
@@ -384,13 +397,17 @@ func saveTalkTranslationWithExecer(ctx context.Context, execer sqlExecer, talkID
 	if err != nil {
 		return err
 	}
+	styles, err := translationTextStyles(input.TextStyles, map[string]string{"summary": input.Summary})
+	if err != nil {
+		return err
+	}
 	_, err = execer.ExecContext(ctx, `
 		INSERT INTO talk_translations
-			(talk_id, locale, translation_status, source_version, title, slug, summary, event_name, seo_title, seo_description, translated_at, updated_at)
+			(talk_id, locale, translation_status, source_version, title, slug, summary, event_name, seo_title, seo_description, translated_at, updated_at, text_styles)
 		VALUES
-			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10)
+			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULL, $10, COALESCE($11::jsonb,'{}'::jsonb))
 		ON CONFLICT (talk_id, locale) DO UPDATE SET
-			translation_status = 'ai_draft',
+			translation_status = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND talk_translations.source_version = EXCLUDED.source_version AND ROW(talk_translations.title,talk_translations.slug,talk_translations.summary,talk_translations.event_name,talk_translations.seo_title,talk_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.summary,EXCLUDED.event_name,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN talk_translations.translation_status ELSE 'ai_draft' END,
 			source_version = EXCLUDED.source_version,
 			title = EXCLUDED.title,
 			slug = EXCLUDED.slug,
@@ -398,9 +415,10 @@ func saveTalkTranslationWithExecer(ctx context.Context, execer sqlExecer, talkID
 			event_name = EXCLUDED.event_name,
 			seo_title = EXCLUDED.seo_title,
 			seo_description = EXCLUDED.seo_description,
-			translated_at = NULL,
+			translated_at = CASE WHEN NOT $12 AND $11::jsonb IS NOT NULL AND talk_translations.source_version = EXCLUDED.source_version AND ROW(talk_translations.title,talk_translations.slug,talk_translations.summary,talk_translations.event_name,talk_translations.seo_title,talk_translations.seo_description) IS NOT DISTINCT FROM ROW(EXCLUDED.title,EXCLUDED.slug,EXCLUDED.summary,EXCLUDED.event_name,EXCLUDED.seo_title,EXCLUDED.seo_description) THEN talk_translations.translated_at ELSE NULL END,
+			text_styles = CASE WHEN $11::jsonb IS NOT NULL THEN EXCLUDED.text_styles WHEN talk_translations.summary IS NOT DISTINCT FROM EXCLUDED.summary THEN talk_translations.text_styles ELSE '{}'::jsonb END,
 			updated_at = EXCLUDED.updated_at
-	`, talkID, locale, sourceVersion, input.Title, slug, input.Summary, input.EventName, input.SEOTitle, input.SEODescription, now)
+	`, talkID, locale, sourceVersion, input.Title, slug, input.Summary, input.EventName, input.SEOTitle, input.SEODescription, now, styles, input.forceDraft)
 	if translationSlugUniqueViolation(err, "talk_translations") {
 		return ErrSlugConflict
 	}
@@ -504,6 +522,8 @@ func (r *Repository) SaveGeneratedTalkTranslation(ctx context.Context, talkID in
 
 	now := normalizeTime(r.clock())
 	err = saveTalkTranslationWithExecer(ctx, tx, talkID, locale, current.CurrentSourceVersion, TalkTranslationInput{
+		forceDraft:     true,
+		TextStyles:     prose.Styles{},
 		Title:          generated.Title,
 		Slug:           generated.Slug,
 		Summary:        generated.Summary,
@@ -574,21 +594,26 @@ func (r *Repository) saveExperienceTranslation(ctx context.Context, experienceID
 }
 
 func saveExperienceTranslationWithExecer(ctx context.Context, execer sqlExecer, experienceID int64, locale i18n.Locale, sourceVersion int64, input ExperienceTranslationInput, now time.Time) error {
-	_, err := execer.ExecContext(ctx, `
+	styles, err := translationTextStyles(input.TextStyles, map[string]string{"description": input.Description})
+	if err != nil {
+		return err
+	}
+	_, err = execer.ExecContext(ctx, `
 		INSERT INTO experience_translations
-			(experience_id, locale, translation_status, source_version, period, title, organization, description, translated_at, updated_at)
+			(experience_id, locale, translation_status, source_version, period, title, organization, description, translated_at, updated_at, text_styles)
 		VALUES
-			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULL, $8)
+			($1, $2, 'ai_draft', $3, $4, $5, $6, $7, NULL, $8, COALESCE($9::jsonb,'{}'::jsonb))
 		ON CONFLICT (experience_id, locale) DO UPDATE SET
-			translation_status = 'ai_draft',
+			translation_status = CASE WHEN NOT $10 AND $9::jsonb IS NOT NULL AND experience_translations.source_version = EXCLUDED.source_version AND ROW(experience_translations.period,experience_translations.title,experience_translations.organization,experience_translations.description) IS NOT DISTINCT FROM ROW(EXCLUDED.period,EXCLUDED.title,EXCLUDED.organization,EXCLUDED.description) THEN experience_translations.translation_status ELSE 'ai_draft' END,
 			source_version = EXCLUDED.source_version,
 			period = EXCLUDED.period,
 			title = EXCLUDED.title,
 			organization = EXCLUDED.organization,
 			description = EXCLUDED.description,
-			translated_at = NULL,
+			translated_at = CASE WHEN NOT $10 AND $9::jsonb IS NOT NULL AND experience_translations.source_version = EXCLUDED.source_version AND ROW(experience_translations.period,experience_translations.title,experience_translations.organization,experience_translations.description) IS NOT DISTINCT FROM ROW(EXCLUDED.period,EXCLUDED.title,EXCLUDED.organization,EXCLUDED.description) THEN experience_translations.translated_at ELSE NULL END,
+			text_styles = CASE WHEN $9::jsonb IS NOT NULL THEN EXCLUDED.text_styles WHEN experience_translations.description IS NOT DISTINCT FROM EXCLUDED.description THEN experience_translations.text_styles ELSE '{}'::jsonb END,
 			updated_at = EXCLUDED.updated_at
-	`, experienceID, locale, sourceVersion, input.Period, input.Title, input.Organization, input.Description, now)
+	`, experienceID, locale, sourceVersion, input.Period, input.Title, input.Organization, input.Description, now, styles, input.forceDraft)
 	return err
 }
 
@@ -685,6 +710,8 @@ func (r *Repository) SaveGeneratedExperienceTranslation(ctx context.Context, exp
 
 	now := normalizeTime(r.clock())
 	err = saveExperienceTranslationWithExecer(ctx, tx, experienceID, locale, current.CurrentSourceVersion, ExperienceTranslationInput{
+		forceDraft:   true,
+		TextStyles:   prose.Styles{},
 		Period:       generated.Period,
 		Title:        generated.Title,
 		Organization: generated.Organization,

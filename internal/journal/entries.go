@@ -183,6 +183,17 @@ func (s *Service) updateEntry(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
+	for i := range in.Scene.Elements {
+		if in.Scene.Elements[i].TextStyles != nil {
+			continue
+		}
+		for _, old := range current.Scene.Elements {
+			if old.ID == in.Scene.Elements[i].ID && old.Type == in.Scene.Elements[i].Type && old.Text == in.Scene.Elements[i].Text {
+				in.Scene.Elements[i].TextStyles = old.TextStyles
+				break
+			}
+		}
+	}
 	if current.Version != in.Version {
 		conflict(w)
 		return

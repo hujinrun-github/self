@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, PenLine, Search } from "lucide-react";
 import { dateLabel, localDate } from "./helpers";
 import { DiaryMedia } from "./DiaryMedia";
+import { ProseText } from "../../components/ProseText";
 import type { DiaryEntry } from "./types";
 import styles from "./Diary.module.css";
 
@@ -28,7 +29,7 @@ export function DiaryCollection({ entries, assetURL, onOpen, onCreate }: { entri
           {view === "timeline" && <h2>{date === today ? "今天 · " : ""}{dateLabel(date)}</h2>}
           {items.map((entry) => <article className={styles.timelineEntry} key={entry.id}>
             <time className={styles.entryTime} dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}</time>
-            <div className={styles.entryContent}><button className={styles.entryTitle} type="button" onClick={() => onOpen(entry)}>{entry.title || "无题随笔"}</button><p className={styles.excerpt}>{entry.body}</p><DiaryMedia attachments={entry.attachments.slice(0, 2)} assetURL={assetURL} />{entry.attachments.length > 2 && <button type="button" className={styles.textButton} onClick={() => onOpen(entry)}>查看全部 {entry.attachments.length} 个附件</button>}</div>
+            <div className={styles.entryContent}><button className={styles.entryTitle} type="button" onClick={() => onOpen(entry)}>{entry.title || "无题随笔"}</button><p className={`${styles.excerpt} ${/(?:^|\r?\n)\u3000{2}/.test(entry.body) ? styles.excerptIndented : ""}`}><ProseText value={entry.body} textStyles={entry.text_styles?.body} /></p><DiaryMedia attachments={entry.attachments.slice(0, 2)} assetURL={assetURL} />{entry.attachments.length > 2 && <button type="button" className={styles.textButton} onClick={() => onOpen(entry)}>查看全部 {entry.attachments.length} 个附件</button>}</div>
           </article>)}
         </section>)}
       </div>

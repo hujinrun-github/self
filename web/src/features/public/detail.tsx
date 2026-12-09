@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 
 import { MarkdownView } from "../../components/markdown/MarkdownView";
+import { ProseText } from "../../components/ProseText";
+import type { ProseStyles } from "../../lib/prose";
 import { apiFetch } from "../../lib/api";
 import type { MediaMap } from "../../lib/types";
 import { usePublicPageMeta } from "./head";
@@ -10,6 +12,7 @@ import { PublicLayout } from "./PublicLayout";
 import styles from "./Public.module.css";
 
 type Detail = {
+  text_styles?: ProseStyles;
   title: string;
   summary?: string;
   excerpt?: string;
@@ -61,7 +64,7 @@ export function DetailPage({ endpoint }: { endpoint: string }) {
       <article className={`${styles.articleSection} ${styles.detailPage}`}>
         <header className={styles.articleHeader}>
           <h1 className={styles.articleTitle}>{detail?.item.title ?? copy.notFound}</h1>
-          <p className={styles.articleLede}>{detail?.item.summary ?? detail?.item.excerpt}</p>
+          <p className={`${styles.articleLede} ${styles.proseText}`}><ProseText value={detail?.item.summary ?? detail?.item.excerpt ?? ""} textStyles={detail?.item.text_styles?.[detail?.item.summary !== undefined ? "summary" : "excerpt"]} /></p>
         </header>
         <div className={styles.articleBody}>
           <MarkdownView markdown={detail?.item.content_md ?? ""} media={detail?.item.media ?? {}} />

@@ -5,27 +5,31 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"portfolio/internal/prose"
 )
 
 type ExperienceInput struct {
-	Period       string     `json:"period"`
-	Title        string     `json:"title"`
-	Organization string     `json:"organization"`
-	Description  string     `json:"description"`
-	PublishedAt  *time.Time `json:"published_at"`
-	Techs        []string   `json:"techs"`
+	TextStyles   prose.Styles `json:"text_styles,omitempty"`
+	Period       string       `json:"period"`
+	Title        string       `json:"title"`
+	Organization string       `json:"organization"`
+	Description  string       `json:"description"`
+	PublishedAt  *time.Time   `json:"published_at"`
+	Techs        []string     `json:"techs"`
 }
 
 type Experience struct {
-	ID           int64      `json:"id"`
-	Period       string     `json:"period"`
-	Title        string     `json:"title"`
-	Organization string     `json:"organization"`
-	Description  string     `json:"description"`
-	Status       Status     `json:"status"`
-	SortOrder    int        `json:"sort_order"`
-	PublishedAt  *time.Time `json:"published_at"`
-	Techs        []Term     `json:"techs"`
+	TextStyles   prose.Styles `json:"text_styles"`
+	ID           int64        `json:"id"`
+	Period       string       `json:"period"`
+	Title        string       `json:"title"`
+	Organization string       `json:"organization"`
+	Description  string       `json:"description"`
+	Status       Status       `json:"status"`
+	SortOrder    int          `json:"sort_order"`
+	PublishedAt  *time.Time   `json:"published_at"`
+	Techs        []Term       `json:"techs"`
 }
 
 func (r *Repository) CreateExperience(ctx context.Context, input ExperienceInput) (Experience, error) {
@@ -51,6 +55,9 @@ func (r *Repository) CreateExperience(ctx context.Context, input ExperienceInput
 	if err := r.replaceExperienceTechs(ctx, tx, id, input.Techs); err != nil {
 		return Experience{}, err
 	}
+	if err := saveTextStyles(ctx, tx, "experiences", id, input.TextStyles, map[string]string{"description": input.Description}); err != nil {
+		return Experience{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Experience{}, err
 	}
@@ -60,8 +67,8 @@ func (r *Repository) CreateExperience(ctx context.Context, input ExperienceInput
 func (r *Repository) GetExperience(ctx context.Context, id int64) (Experience, error) {
 	var experience Experience
 	var publishedAt sql.NullTime
-	err := r.db.QueryRowContext(ctx, `SELECT id, period, title, organization, description, status, sort_order, published_at FROM experiences WHERE id = $1`, id).
-		Scan(&experience.ID, &experience.Period, &experience.Title, &experience.Organization, &experience.Description, &experience.Status, &experience.SortOrder, &publishedAt)
+	err := r.db.QueryRowContext(ctx, `SELECT id, period, title, organization, description, status, sort_order, published_at, text_styles FROM experiences WHERE id = $1`, id).
+		Scan(&experience.ID, &experience.Period, &experience.Title, &experience.Organization, &experience.Description, &experience.Status, &experience.SortOrder, &publishedAt, &experience.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Experience{}, ErrNotFound
@@ -86,6 +93,9 @@ func (r *Repository) UpdateExperience(ctx context.Context, id int64, input Exper
 		return Experience{}, err
 	}
 	defer tx.Rollback()
+	if err := saveTextStyles(ctx, tx, "experiences", id, input.TextStyles, map[string]string{"description": input.Description}); err != nil {
+		return Experience{}, err
+	}
 
 	now := normalizeTime(r.clock())
 	result, err := tx.ExecContext(ctx, `UPDATE experiences SET period = $1, title = $2, organization = $3, description = $4, published_at = COALESCE($5, published_at), updated_at = $6,

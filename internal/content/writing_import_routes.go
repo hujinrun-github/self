@@ -13,6 +13,7 @@ import (
 	"portfolio/internal/auth"
 	"portfolio/internal/httpserver"
 	"portfolio/internal/media"
+	"portfolio/internal/prose"
 )
 
 const writingImportMultipartLimit = 20 * 1024 * 1024
@@ -155,7 +156,7 @@ func writeWritingImportError(w http.ResponseWriter, err error) {
 		httpserver.WriteError(w, http.StatusGone, "gone", err.Error(), nil)
 	case errors.Is(err, ErrNotFound):
 		httpserver.WriteError(w, http.StatusNotFound, "not_found", err.Error(), nil)
-	case errors.Is(err, ErrImportTraversal), errors.Is(err, media.ErrUploadInvalid):
+	case errors.Is(err, prose.ErrInvalidStyles), errors.Is(err, ErrImportTraversal), errors.Is(err, media.ErrUploadInvalid):
 		httpserver.WriteError(w, http.StatusBadRequest, "validation_error", err.Error(), nil)
 	case errors.Is(err, ErrImmutableSlug), errors.Is(err, ErrDeleteBlocked), errors.Is(err, ErrSlugConflict), errors.Is(err, ErrImportConflict):
 		httpserver.WriteError(w, http.StatusConflict, "conflict", err.Error(), nil)

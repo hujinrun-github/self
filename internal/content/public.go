@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"portfolio/internal/i18n"
+	"portfolio/internal/prose"
 )
 
 func (r *Repository) PublicProjectBySlug(ctx context.Context, slug string) (Project, error) {
@@ -289,24 +290,27 @@ func publicTableAllowed(table string) bool {
 }
 
 type projectTranslation struct {
-	Title     string
-	Slug      string
-	Summary   string
-	ContentMD string
+	TextStyles prose.Styles
+	Title      string
+	Slug       string
+	Summary    string
+	ContentMD  string
 }
 
 type writingTranslation struct {
-	Title     string
-	Slug      string
-	Excerpt   string
-	ContentMD string
+	TextStyles prose.Styles
+	Title      string
+	Slug       string
+	Excerpt    string
+	ContentMD  string
 }
 
 type talkTranslation struct {
-	Title     string
-	Slug      string
-	Summary   string
-	EventName string
+	TextStyles prose.Styles
+	Title      string
+	Slug       string
+	Summary    string
+	EventName  string
 }
 
 func (r *Repository) publicTranslatedIDs(ctx context.Context, sourceTable string, locale i18n.Locale, limit int) ([]int64, error) {
@@ -379,13 +383,13 @@ func (r *Repository) publicTranslatedIDBySlug(ctx context.Context, sourceTable s
 func (r *Repository) getProjectTranslation(ctx context.Context, projectID int64, locale i18n.Locale) (projectTranslation, error) {
 	var translation projectTranslation
 	err := r.db.QueryRowContext(ctx, `
-		SELECT title, slug, summary, content_md
+		SELECT title, slug, summary, content_md, text_styles
 		FROM project_translations
 		WHERE project_id = $1
 		  AND locale = $2
 		  AND translation_status = 'reviewed'
 		  AND source_version = (SELECT translation_source_version FROM projects WHERE id = $1)
-	`, projectID, locale).Scan(&translation.Title, &translation.Slug, &translation.Summary, &translation.ContentMD)
+	`, projectID, locale).Scan(&translation.Title, &translation.Slug, &translation.Summary, &translation.ContentMD, &translation.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return projectTranslation{}, ErrNotFound
@@ -398,13 +402,13 @@ func (r *Repository) getProjectTranslation(ctx context.Context, projectID int64,
 func (r *Repository) getWritingTranslation(ctx context.Context, writingID int64, locale i18n.Locale) (writingTranslation, error) {
 	var translation writingTranslation
 	err := r.db.QueryRowContext(ctx, `
-		SELECT title, slug, excerpt, content_md
+		SELECT title, slug, excerpt, content_md, text_styles
 		FROM writing_translations
 		WHERE writing_id = $1
 		  AND locale = $2
 		  AND translation_status = 'reviewed'
 		  AND source_version = (SELECT translation_source_version FROM writings WHERE id = $1)
-	`, writingID, locale).Scan(&translation.Title, &translation.Slug, &translation.Excerpt, &translation.ContentMD)
+	`, writingID, locale).Scan(&translation.Title, &translation.Slug, &translation.Excerpt, &translation.ContentMD, &translation.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return writingTranslation{}, ErrNotFound
@@ -417,13 +421,13 @@ func (r *Repository) getWritingTranslation(ctx context.Context, writingID int64,
 func (r *Repository) getTalkTranslation(ctx context.Context, talkID int64, locale i18n.Locale) (talkTranslation, error) {
 	var translation talkTranslation
 	err := r.db.QueryRowContext(ctx, `
-		SELECT title, slug, summary, event_name
+		SELECT title, slug, summary, event_name, text_styles
 		FROM talk_translations
 		WHERE talk_id = $1
 		  AND locale = $2
 		  AND translation_status = 'reviewed'
 		  AND source_version = (SELECT translation_source_version FROM talks WHERE id = $1)
-	`, talkID, locale).Scan(&translation.Title, &translation.Slug, &translation.Summary, &translation.EventName)
+	`, talkID, locale).Scan(&translation.Title, &translation.Slug, &translation.Summary, &translation.EventName, &translation.TextStyles)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return talkTranslation{}, ErrNotFound
@@ -438,6 +442,7 @@ func localizeProject(project Project, translation projectTranslation) Project {
 	project.Slug = translation.Slug
 	project.Summary = translation.Summary
 	project.ContentMD = translation.ContentMD
+	project.TextStyles = translation.TextStyles
 	return project
 }
 
@@ -446,6 +451,7 @@ func localizeWriting(writing Writing, translation writingTranslation) Writing {
 	writing.Slug = translation.Slug
 	writing.Excerpt = translation.Excerpt
 	writing.ContentMD = translation.ContentMD
+	writing.TextStyles = translation.TextStyles
 	return writing
 }
 
@@ -454,6 +460,7 @@ func localizeTalk(talk Talk, translation talkTranslation) Talk {
 	talk.Slug = translation.Slug
 	talk.Summary = translation.Summary
 	talk.EventName = translation.EventName
+	talk.TextStyles = translation.TextStyles
 	return talk
 }
 

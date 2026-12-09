@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { apiFetch } from "../../lib/api";
+import { ProseText } from "../../components/ProseText";
+import type { ProseSpan, ProseStyles } from "../../lib/prose";
 import { usePublicPageMeta } from "./head";
 import { PublicLayout } from "./PublicLayout";
 import { type Locale, coerceLocale, publicLocaleCopy, withLocale, withLocaleQuery } from "./locale";
@@ -17,6 +19,7 @@ type Term = {
 };
 
 type Item = {
+  text_styles?: ProseStyles;
   id: number;
   title: string;
   slug: string;
@@ -37,13 +40,16 @@ type LocalizedListResponse = {
 };
 
 type PreviewCard = {
+  textStyles?: ProseSpan[];
   body: string;
   kicker: string;
+  prose?: boolean;
   prominent?: boolean;
   title: string;
 };
 
 type CollectionEntry = {
+  textStyles?: ProseSpan[];
   chips: string[];
   coverURL?: string;
   description: string;
@@ -195,7 +201,7 @@ export function PublicListPage({ resource }: { resource: Resource }) {
               >
                 <span className={styles.previewKicker}>{preview.kicker}</span>
                 <strong>{preview.title}</strong>
-                <p className={styles.muted}>{preview.body}</p>
+                <p className={`${styles.muted} ${preview.prose ? styles.proseText : ""}`}><ProseText value={preview.body} textStyles={preview.textStyles} /></p>
               </article>
             ))}
           </div>
@@ -350,7 +356,7 @@ function WritingEntryCard({
           ))}
         </div>
         <h2>{entry.title}</h2>
-        <p className={styles.muted}>{entry.description}</p>
+        <p className={`${styles.muted} ${entry.href ? styles.proseText : ""}`}><ProseText value={entry.description} textStyles={entry.textStyles} /></p>
       </div>
       {entry.href ? (
         <span aria-hidden="true" className={styles.editorialArrow}>
@@ -398,7 +404,7 @@ function ProjectShowcaseCard({
           ))}
         </div>
         <h2>{entry.title}</h2>
-        <p className={styles.muted}>{entry.description}</p>
+        <p className={`${styles.muted} ${entry.href ? styles.proseText : ""}`}><ProseText value={entry.description} textStyles={entry.textStyles} /></p>
         {entry.chips.length > 0 ? (
           <div className={styles.chipRow}>
             {entry.chips.slice(0, 4).map((value) => (
@@ -455,7 +461,9 @@ function previewCards(items: Item[], resource: Resource, locale: Locale): Previe
 
   return items.slice(0, 3).map((item, index) => ({
     body: itemSummary(item, resource, pageCopy.collectionSupport),
+    textStyles: item.text_styles?.[resource === "writing" ? "excerpt" : "summary"],
     kicker: item.featured || index === 0 ? pageCopy.featuredLabel : pageCopy.itemLabel,
+    prose: Boolean((resource === "writing" ? item.excerpt : item.summary)?.trim()),
     prominent: item.featured || index === 0,
     title: item.title,
   }));
@@ -469,6 +477,7 @@ function writingEntries(items: Item[], locale: Locale): CollectionEntry[] {
   return items.map((item, index) => ({
     chips: termNames(item.tags),
     description: itemSummary(item, "writing", ""),
+    textStyles: item.text_styles?.excerpt,
     href: withLocale(locale, `/writing/${item.slug || item.id}`),
     key: `writing-${item.id}`,
     meta: compactMeta([item.featured ? pageCopyFor("writing", locale).featuredLabel : "", formatPublicDate(locale, item.published_at)]),
@@ -486,6 +495,7 @@ function projectEntries(items: Item[], locale: Locale): CollectionEntry[] {
     chips: termNames(item.techs),
     coverURL: item.cover_url,
     description: itemSummary(item, "projects", ""),
+    textStyles: item.text_styles?.summary,
     href: withLocale(locale, `/projects/${item.slug || item.id}`),
     key: `project-${item.id}`,
     meta: compactMeta([item.featured ? pageCopyFor("projects", locale).featuredLabel : "", formatPublicDate(locale, item.published_at)]),

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"portfolio/internal/prose"
 )
 
 // Diary documents flow vertically rather than storing canvas coordinates.
@@ -20,6 +22,7 @@ type DiaryAttachment struct {
 	FileName string `json:"file_name"`
 }
 type DiaryEntry struct {
+	TextStyles  prose.Styles      `json:"text_styles"`
 	ID          int64             `json:"id"`
 	NotebookID  int64             `json:"notebook_id"`
 	Title       string            `json:"title"`
@@ -31,12 +34,12 @@ type DiaryEntry struct {
 	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
-const diaryEntryColumns = `id,notebook_id,title,to_char(entry_date,'YYYY-MM-DD'),body,attachments,version,created_at,updated_at`
+const diaryEntryColumns = `id,notebook_id,title,to_char(entry_date,'YYYY-MM-DD'),body,attachments,text_styles,version,created_at,updated_at`
 
 func scanDiaryEntry(row scanner) (DiaryEntry, error) {
 	var e DiaryEntry
 	var attachments []byte
-	err := row.Scan(&e.ID, &e.NotebookID, &e.Title, &e.EntryDate, &e.Body, &attachments, &e.Version, &e.CreatedAt, &e.UpdatedAt)
+	err := row.Scan(&e.ID, &e.NotebookID, &e.Title, &e.EntryDate, &e.Body, &attachments, &e.TextStyles, &e.Version, &e.CreatedAt, &e.UpdatedAt)
 	if err == nil {
 		err = json.Unmarshal(attachments, &e.Attachments)
 	}
@@ -46,6 +49,9 @@ func scanDiaryEntry(row scanner) (DiaryEntry, error) {
 	return e, err
 }
 func (e *DiaryEntry) validate() error {
+	if err := prose.ValidateStyles(e.TextStyles, map[string]string{"body": e.Body}); err != nil {
+		return err
+	}
 	if _, err := time.Parse("2006-01-02", e.EntryDate); err != nil {
 		return errors.New("Choose a valid diary date")
 	}
@@ -222,7 +228,7 @@ func (s *Service) createDiaryEntry(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	e, err = scanDiaryEntry(tx.QueryRowContext(r.Context(), `INSERT INTO diary_entries(notebook_id,title,entry_date,body,attachments) VALUES($1,$2,$3,$4,$5) RETURNING `+diaryEntryColumns, e.NotebookID, e.Title, e.EntryDate, e.Body, encoded(e.Attachments)))
+	e, err = scanDiaryEntry(tx.QueryRowContext(r.Context(), `INSERT INTO diary_entries(notebook_id,title,entry_date,body,attachments,text_styles) VALUES($1,$2,$3,$4,$5,$6) RETURNING `+diaryEntryColumns, e.NotebookID, e.Title, e.EntryDate, e.Body, encoded(e.Attachments), encoded(e.TextStyles)))
 	if err != nil {
 		internal(w)
 		return
@@ -261,6 +267,12 @@ func (s *Service) updateDiaryEntry(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
+	styles, err := prose.Merge(in.TextStyles, current.TextStyles, map[string]string{"body": current.Body}, map[string]string{"body": in.Body})
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	in.TextStyles = styles
 	if in.Version != current.Version {
 		conflict(w)
 		return
@@ -274,7 +286,7 @@ func (s *Service) updateDiaryEntry(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	e, err := scanDiaryEntry(tx.QueryRowContext(r.Context(), `UPDATE diary_entries SET title=$2,entry_date=$3,body=$4,attachments=$5,version=version+1,updated_at=now() WHERE id=$1 RETURNING `+diaryEntryColumns, current.ID, in.Title, in.EntryDate, in.Body, encoded(in.Attachments)))
+	e, err := scanDiaryEntry(tx.QueryRowContext(r.Context(), `UPDATE diary_entries SET title=$2,entry_date=$3,body=$4,attachments=$5,text_styles=$6,version=version+1,updated_at=now() WHERE id=$1 RETURNING `+diaryEntryColumns, current.ID, in.Title, in.EntryDate, in.Body, encoded(in.Attachments), encoded(in.TextStyles)))
 	if err != nil {
 		internal(w)
 		return

@@ -9,9 +9,17 @@ import {
   reorderJournalElement,
   resizeJournalElement,
   sameJournalScene,
+  journalTextStyles,
 } from "./scene";
 
 describe("journal scene transformations", () => {
+  it("normalizes metadata key order and adjacent spans for server echoes", () => {
+    const scene = createJournalScene();
+    scene.elements = [makeJournalElement("text", { text: "样式文本", text_styles: [{ from: 0, to: 2, bold: true, color: "blue" }, { from: 2, to: 4, color: "blue", bold: true }] })];
+    const echo = { ...scene, elements: [{ ...scene.elements[0], text_styles: [{ color: "blue" as const, bold: true as const, to: 4, from: 0 }] }] };
+    expect(sameJournalScene(scene, echo)).toBe(true);
+    expect(journalTextStyles({ ...scene.elements[0], italic: true })).toEqual([{ from: 0, to: 4, italic: true, bold: true, color: "blue" }]);
+  });
   it("creates independent editable templates without URLs or uploaded image assumptions", () => {
     const first = createJournalScene("daily", "dots");
     const second = createJournalScene("daily");

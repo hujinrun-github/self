@@ -34,6 +34,35 @@ afterEach(() => {
 });
 
 describe("MarkdownView", () => {
+  it("renders only the restricted underline, text-color and highlight dialect", () => {
+    renderWithApp(<MarkdownView markdown={'<u>下划线</u> <span data-text-color="red">**红字** <mark data-highlight="yellow">重点</mark></span>'} media={{}} />);
+    expect(screen.getByText("下划线").closest("u")).toBeInTheDocument();
+    expect(screen.getByText("红字").closest("strong")).toBeInTheDocument();
+    expect(screen.getByText("红字").closest("span")).toHaveStyle({ color: "#b94040" });
+    expect(screen.getByText("重点").closest("mark")).toHaveStyle({ backgroundColor: "#fff0a6" });
+  });
+
+  it("rejects arbitrary HTML, extra attributes, CSS values and unsupported palette names", () => {
+    const markdown = '<span data-text-color="red" onclick="alert(1)">额外属性</span> <span data-text-color="url(javascript:alert(1))">CSS注入</span> <mark data-highlight="evil">非法色名</mark> <script>alert(1)</script>\n\n`<span data-text-color="red">代码示例</span>`';
+    const view = renderWithApp(<MarkdownView markdown={markdown} media={{}} />);
+    expect(view.container.querySelector("script,[onclick],[style*='javascript'],span[data-text-color],mark")).toBeNull();
+    expect(view.container).toHaveTextContent("额外属性");
+    expect(view.container).toHaveTextContent("CSS注入");
+    expect(screen.getByText('<span data-text-color="red">代码示例</span>').closest("code")).toBeInTheDocument();
+  });
+  it("preserves saved full-width paragraph indentation through reload and markdown rendering", () => {
+    const markdown = "\u3000\u3000第一段 **加粗**。\n\n\u3000\u3000第二段 [链接](https://example.test)。\n\n## 标题保持原样\n\n```text\n\u3000\u3000code\n```";
+    const saved = JSON.stringify({ content_md: markdown });
+    const view = renderWithApp(<MarkdownView markdown={markdown} media={{}} />);
+    view.rerender(<MarkdownView markdown={JSON.parse(saved).content_md} media={{}} />);
+    expect(Array.from(view.container.querySelectorAll("p"), (paragraph) => paragraph.textContent)).toEqual([
+      "\u3000\u3000第一段 加粗。", "\u3000\u3000第二段 链接。",
+    ]);
+    expect(screen.getByRole("heading").textContent).toBe("标题保持原样");
+    expect(view.container.querySelector("pre code")?.textContent).toBe("\u3000\u3000code\n");
+    expect(view.container.querySelector("p strong")?.textContent).toBe("加粗");
+  });
+
   it("keeps every heading target stable through StrictMode and repeated renders", () => {
     const view = renderWithApp(<StrictMode><MarkdownView
       headingIDs={["first", "second", "second-2"]}
