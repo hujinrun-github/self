@@ -282,8 +282,8 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
           <ToolButton label="行内代码" icon={Code} onClick={() => format("inlineCode")} />
         </div>
         <div className={styles.toolGroup}>
-          <ToolButton label="首行缩进" caption="首行缩进" icon={IndentIncrease} onClick={() => format("indent")} />
-          <ToolButton label="取消缩进" caption="取消缩进" icon={IndentDecrease} onClick={() => format("outdent")} />
+          <ToolButton label="首行缩进" caption="首行缩进" icon={IndentIncrease} shortcut="Tab" onClick={() => format("indent")} />
+          <ToolButton label="取消缩进" caption="取消缩进" icon={IndentDecrease} shortcut="Shift + Tab" onClick={() => format("outdent")} />
           <ToolButton label="引用" icon={Quote} onClick={() => format("quote")} />
           <ToolButton label="无序列表" icon={List} onClick={() => format("bulletList")} />
           <ToolButton label="有序列表" icon={ListOrdered} onClick={() => format("orderedList")} />
@@ -386,7 +386,7 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
         </div>, document.body,
       ) : null}
       {createPortal(workspace, workspaceHost)}
-      <p className={styles.saveHint}>{compact ? "修改后请保存正文。更多工具中可插入标题、列表、表格与链接。" : "修改后请使用页面的保存按钮。可用 ⌘ / Ctrl + F 查找，⌘ / Ctrl + Z 撤销。"}</p>
+      <p className={styles.saveHint}>{compact ? "修改后请保存正文。更多工具中可插入标题、列表、表格与链接。" : "修改后请使用页面的保存按钮。Tab 首行缩进，Shift + Tab 取消缩进；先按 Esc，再按 Tab 可移出编辑器。"}</p>
       {dialog ? <EditorDialog title={insertTitles[dialog]} onClose={() => setDialog(null)}>
         {dialog === "image" ? <EditorMediaPanel onInsert={(markdown) => insertMarkdown(markdown)} onCancel={() => setDialog(null)} />
           : dialog === "help" ? <ShortcutGuide />
@@ -434,7 +434,7 @@ function InsertForm({ kind, selectedText, onInsert, onCancel }: {
 }
 
 function ShortcutGuide() {
-  return <div className={styles.guide}><p>macOS 使用 ⌘，Windows / Linux 使用 Ctrl。</p><dl>{[["加粗", "⌘ / Ctrl + B"], ["斜体", "⌘ / Ctrl + I"], ["插入链接", "⌘ / Ctrl + K"], ["查找 / 替换", "⌘ / Ctrl + F"], ["撤销", "⌘ / Ctrl + Z"], ["重做", "⌘ / Ctrl + Shift + Z"], ["退出全屏或关闭窗口", "Esc"]].map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl><p>支持标准 Markdown、表格、任务清单和围栏代码块。Tab 可移到下一个控件。</p></div>;
+  return <div className={styles.guide}><p>macOS 使用 ⌘，Windows / Linux 使用 Ctrl。</p><dl>{[["首行缩进", "Tab"], ["取消首行缩进", "Shift + Tab"], ["移到下一个控件", "Esc，再按 Tab"], ["移到上一个控件", "Esc，再按 Shift + Tab"], ["加粗", "⌘ / Ctrl + B"], ["斜体", "⌘ / Ctrl + I"], ["插入链接", "⌘ / Ctrl + K"], ["查找 / 替换", "⌘ / Ctrl + F"], ["撤销", "⌘ / Ctrl + Z"], ["重做", "⌘ / Ctrl + Shift + Z"], ["退出全屏或关闭窗口", "Esc"]].map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl><p>普通正文的 Tab 和 Shift + Tab 对当前段落或选中段落生效。列表、代码和表格保留原有键盘规则。支持标准 Markdown、表格、任务清单和围栏代码块。</p></div>;
 }
 
 function EditorDialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -486,16 +486,19 @@ function useModalFocus(ref: RefObject<HTMLDivElement | null>, active: boolean, o
         if (event.target instanceof HTMLElement && event.target.closest(".cm-editor") && node.querySelector(".cm-search")) return;
         event.preventDefault(); event.stopImmediatePropagation(); callbacks.current.onClose();
       }
-      if (event.key === "Tab") {
-        const controls = Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select, a[href], [tabindex="0"]')).filter((element) => element.getClientRects().length > 0 && !element.closest("[aria-hidden='true']"));
-        const first = controls[0], last = controls.at(-1);
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-      }
+    };
+    const onTab = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey || Array.from(document.querySelectorAll("[data-editor-modal='true']")).at(-1) !== node) return;
+      const controls = Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select, a[href], [tabindex="0"]')).filter((element) => element.getClientRects().length > 0 && !element.closest("[aria-hidden='true']"));
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keydown", onTab);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keydown", onTab);
       document.body.style.overflow = previousOverflow;
       inertStates.forEach(({ element, inert }) => { element.inert = inert; });
       if (previousFocus?.isConnected && previousFocus !== document.body)

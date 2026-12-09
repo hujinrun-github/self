@@ -144,13 +144,53 @@ describe("paragraph-formatting textarea", () => {
     fireEvent.compositionEnd(field);
     expect(field.value).toBe(indent + "中文\n" + indent);
   });
-  it("leaves Tab available for keyboard focus navigation", async () => {
+  it("indents the current paragraph or selection with Tab and reverses with Shift+Tab", async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    screen.getByRole("textbox").focus();
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    field.focus(); field.setSelectionRange(2, 2);
+    await user.tab();
+    expect(field).toHaveFocus();
+    expect(field.value).toBe(indent + "第一段\n第二段");
+    await user.tab();
+    expect(field.value).toBe(indent + "第一段\n第二段");
+    await user.tab({ shift: true });
+    expect(field.value).toBe("第一段\n第二段");
+    field.setSelectionRange(0, field.value.length, "backward");
+    await user.tab();
+    expect(field.value).toBe(indent + "第一段\n" + indent + "第二段");
+    expect(field.selectionDirection).toBe("backward");
+    await user.keyboard("{Control>}z{/Control}");
+    expect(field.value).toBe("第一段\n第二段");
+    await user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    expect(field.value).toBe(indent + "第一段\n" + indent + "第二段");
+  });
+  it("lets Escape followed by Tab move focus in either direction", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const field = screen.getByRole("textbox");
+    field.focus();
+    await user.keyboard("{Escape}");
     await user.tab();
     expect(screen.getByRole("button", { name: "下一项" })).toHaveFocus();
-    expect(screen.getByRole("textbox")).toHaveValue("第一段\n第二段");
+    field.focus();
+    await user.keyboard("{Escape}");
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "取消缩进" })).toHaveFocus();
+    expect(field).toHaveValue("第一段\n第二段");
+  });
+  it("leaves IME Tab and modified Tab untouched and respects the length limit", () => {
+    render(<Harness initial="正文" maxLength={2} />);
+    const field = screen.getByRole("textbox");
+    fireEvent.compositionStart(field);
+    expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(true);
+    fireEvent.compositionEnd(field);
+    expect(fireEvent.keyDown(field, { key: "Tab", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Tab", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Tab", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(false);
+    expect(field).toHaveValue("正文");
+    expect(screen.getByRole("status")).toHaveTextContent("字数上限");
   });
   it("never truncates content to make room for indentation", () => {
     render(<Harness initial="中文正文" maxLength={4} />);
@@ -173,5 +213,7 @@ describe("paragraph-formatting textarea", () => {
     render(<ProseTextarea aria-label="只读正文" value="原文" onValueChange={vi.fn()} readOnly />);
     expect(screen.getByRole("button", { name: "首行缩进" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "取消缩进" })).toBeDisabled();
+    expect(fireEvent.keyDown(screen.getByRole("textbox"), { key: "Tab" })).toBe(true);
+    expect(screen.getByRole("textbox")).toHaveValue("原文");
   });
 });

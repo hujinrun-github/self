@@ -81,6 +81,36 @@ const metadataCodeSchema = codeBlockSchema.extendSchema((previous) => (ctx) => {
 const richCommonmark = commonmark.filter((plugin) => !imageSchema.some((item) => item === plugin) && !codeBlockSchema.some((item) => item === plugin));
 const backgroundParagraphMeta = "rich-editor-background-paragraph";
 
+function indentRichParagraphs(view: EditorView, direction: "indent" | "outdent") {
+  const { state } = view;
+  const paragraphs: Array<{ pos: number; prefix: string }> = [];
+  const { from, to, empty } = state.selection;
+  state.doc.descendants((node, pos, parent) => {
+    if (node.type.name !== "paragraph" || parent !== state.doc) return;
+    const start = pos + 1, end = start + node.content.size;
+    if (!(empty ? from >= start && from <= end : start < to && end > from)) return;
+    let prefix = "", collecting = true;
+    node.forEach((child) => {
+      if (!collecting) return;
+      if (!child.isText) { collecting = false; return; }
+      const text = child.text ?? "", leading = text.match(/^\u3000*/)?.[0] ?? "";
+      prefix += leading;
+      if (leading.length < text.length) collecting = false;
+    });
+    paragraphs.push({ pos: start, prefix });
+  });
+  if (!paragraphs.length) return false;
+  const transaction = closeHistory(state.tr);
+  for (const { pos, prefix } of paragraphs.reverse()) {
+    const next = direction === "indent" ? FIRST_LINE_INDENT : "";
+    if (prefix === next) continue;
+    if (next) transaction.replaceWith(pos, pos + prefix.length, state.schema.text(next));
+    else transaction.delete(pos, pos + prefix.length);
+  }
+  if (transaction.docChanged) view.dispatch(transaction.scrollIntoView());
+  return true;
+}
+
 const taskItemView: NodeViewConstructor = (initialNode, view, getPos) => {
   let node = initialNode;
   const task = node.attrs.checked != null;
@@ -127,6 +157,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   const appliedValueRef = useRef(props.value);
   const serializedValueRef = useRef("");
   const pendingValueRef = useRef<string | null>(null);
+  const releaseNextTab = useRef(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
 
@@ -166,31 +197,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           return false;
         };
         if (action === "indent" || action === "outdent") {
-          const { state } = view;
-          const paragraphs: Array<{ pos: number; prefix: string }> = [];
-          const { from, to, empty } = state.selection;
-          state.doc.descendants((node, pos, parent) => {
-            if (node.type.name !== "paragraph" || parent !== state.doc) return;
-            const start = pos + 1, end = start + node.content.size;
-            if (!(empty ? from >= start && from <= end : start < to && end > from)) return;
-            let prefix = "", collecting = true;
-            node.forEach((child) => {
-              if (!collecting) return;
-              if (!child.isText) { collecting = false; return; }
-              const text = child.text ?? "", leading = text.match(/^\u3000*/)?.[0] ?? "";
-              prefix += leading;
-              if (leading.length < text.length) collecting = false;
-            });
-            paragraphs.push({ pos: start, prefix });
-          });
-          const transaction = closeHistory(state.tr);
-          for (const { pos, prefix } of paragraphs.reverse()) {
-            const next = action === "indent" ? FIRST_LINE_INDENT : "";
-            if (prefix === next) continue;
-            if (next) transaction.replaceWith(pos, pos + prefix.length, state.schema.text(next));
-            else transaction.delete(pos, pos + prefix.length);
-          }
-          if (transaction.docChanged) view.dispatch(transaction.scrollIntoView());
+          indentRichParagraphs(view, action);
         } else if (action === "bold") commands.call(toggleStrongCommand.key);
         else if (action === "italic") commands.call(toggleEmphasisCommand.key);
         else if (action === "strike") commands.call(toggleStrikethroughCommand.key);
@@ -324,7 +331,18 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
             view.focus();
             return true;
           },
-          keydown: (_view, event) => {
+          blur: () => { releaseNextTab.current = false; return false; },
+          keydown: (view, event) => {
+            if (event.isComposing || event.keyCode === 229 || view.composing) return false;
+            if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) { releaseNextTab.current = true; return false; }
+            if (!["Shift", "Control", "Meta", "Alt"].includes(event.key)) {
+              if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                // Returning true bypasses ProseMirror keymaps without preventing
+                // the browser's focus navigation after Escape.
+                if (releaseNextTab.current) { releaseNextTab.current = false; return true; }
+                if (indentRichParagraphs(view, event.shiftKey ? "outdent" : "indent")) { event.preventDefault(); return true; }
+              } else releaseNextTab.current = false;
+            }
             if (event.key.toLowerCase() !== "k" || (!event.metaKey && !event.ctrlKey) || !propsRef.current.onLinkShortcut) return false;
             event.preventDefault(); propsRef.current.onLinkShortcut(); return true;
           },

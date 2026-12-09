@@ -15,6 +15,15 @@ function Workspace({ initial = "" }: { initial?: string }) {
 }
 
 describe("Markdown writing workspace", () => {
+  it("documents paragraph Tab shortcuts and a focus-navigation escape", async () => {
+    renderWithApp(<Workspace initial="普通正文" />);
+    await userEvent.click(screen.getByRole("button", { name: "快捷键与语法" }));
+    const guide = screen.getByRole("dialog", { name: "快捷键与语法" });
+    expect(guide).toHaveTextContent("首行缩进Tab");
+    expect(guide).toHaveTextContent("取消首行缩进Shift + Tab");
+    expect(guide).toHaveTextContent("Esc，再按 Shift + Tab");
+    expect(guide).not.toHaveTextContent("Tab 可移到下一个控件");
+  });
   it("persists explicit paragraph indentation across source, rich, preview and reload", async () => {
     const original = "# 标题\n\n中文正文\n续行\n\n下一段";
     const mounted = renderWithApp(<Workspace initial={original} />);

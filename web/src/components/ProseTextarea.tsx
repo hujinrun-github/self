@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useCallback, useId, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from "react";
 import { FIRST_LINE_INDENT, firstLineIndentEdit, type FirstLineIndentEdit, type IndentDirection } from "../lib/firstLineIndent";
 import styles from "./ProseTextarea.module.css";
 
@@ -29,9 +29,11 @@ type ProseTextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "val
 export const ProseTextarea = forwardRef<HTMLTextAreaElement, ProseTextareaProps>(function ProseTextarea({
   value, onValueChange, toolbarLabel, containerClassName, disabled, readOnly,
   paragraphEdit = firstLineIndentEdit, continueIndentation = true,
-  maxLength, onKeyDown, onCompositionStart, onCompositionEnd, onSelect, ...props
+  maxLength, onKeyDown, onCompositionStart, onCompositionEnd, onSelect, onBlur, ...props
 }, forwardedRef) {
   const input = useRef<HTMLTextAreaElement | null>(null);
+  const shortcutID = useId();
+  const releaseTab = useRef(false);
   const composing = useRef(false);
   const compositionStart = useRef<SelectionSnapshot | null>(null);
   const beforeInput = useRef<{ snapshot: SelectionSnapshot; kind: string } | null>(null);
@@ -52,6 +54,7 @@ export const ProseTextarea = forwardRef<HTMLTextAreaElement, ProseTextareaProps>
     if (history.current.current.value !== value) {
       history.current = { current: snapshot(input.current, value), past: [], future: [], group: null };
       composing.current = false; compositionStart.current = null; beforeInput.current = null; pending.current = null;
+      releaseTab.current = false;
     }
     restoreSelection();
   }, [value, restoreSelection]);
@@ -118,10 +121,11 @@ export const ProseTextarea = forwardRef<HTMLTextAreaElement, ProseTextareaProps>
   }
   return <span className={[styles.root, containerClassName].filter(Boolean).join(" ")}>
     <span className={styles.toolbar} role="toolbar" aria-label={toolbarLabel ?? (props["aria-label"] ?? "正文") + "段落格式"}>
-      <button type="button" disabled={disabled || readOnly} title="当前段落或所选段落首行缩进两个字符" onMouseDown={(event) => event.preventDefault()} onClick={() => format("indent")}>首行缩进</button>
-      <button type="button" disabled={disabled || readOnly} title="取消当前段落或所选段落的首行缩进" onMouseDown={(event) => event.preventDefault()} onClick={() => format("outdent")}>取消缩进</button>
+      <button type="button" disabled={disabled || readOnly} title="当前段落或所选段落首行缩进两个字符 (Tab)" onMouseDown={(event) => event.preventDefault()} onClick={() => format("indent")}>首行缩进</button>
+      <button type="button" disabled={disabled || readOnly} title="取消当前段落或所选段落的首行缩进 (Shift+Tab)" onMouseDown={(event) => event.preventDefault()} onClick={() => format("outdent")}>取消缩进</button>
     </span>
-    <textarea {...props} disabled={disabled} readOnly={readOnly} maxLength={maxLength} value={value} ref={(node) => {
+    {!disabled && !readOnly && <span className={styles.shortcut} id={shortcutID}>Tab 首行缩进 · Shift+Tab 取消 · Esc 后按 Tab 切换焦点</span>}
+    <textarea {...props} aria-describedby={[props["aria-describedby"], !disabled && !readOnly ? shortcutID : undefined].filter(Boolean).join(" ") || undefined} disabled={disabled} readOnly={readOnly} maxLength={maxLength} value={value} ref={(node) => {
       input.current = node;
       if (typeof forwardedRef === "function") forwardedRef(node);
       else if (forwardedRef) forwardedRef.current = node;
@@ -145,8 +149,12 @@ export const ProseTextarea = forwardRef<HTMLTextAreaElement, ProseTextareaProps>
         history.current.current = next;
       }
       onSelect?.(event);
+    }} onBlur={(event) => {
+      releaseTab.current = false;
+      onBlur?.(event);
     }} onCompositionStart={(event) => {
       composing.current = true;
+      releaseTab.current = false;
       compositionStart.current = snapshot(event.currentTarget, event.currentTarget.value);
       beforeInput.current = null;
       onCompositionStart?.(event);
@@ -161,6 +169,19 @@ export const ProseTextarea = forwardRef<HTMLTextAreaElement, ProseTextareaProps>
     }} onKeyDown={(event) => {
       onKeyDown?.(event);
       if (event.defaultPrevented || disabled || readOnly || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        releaseTab.current = true;
+        return;
+      }
+      if (["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
+      const allowFocusNavigation = releaseTab.current;
+      releaseTab.current = false;
+      if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (allowFocusNavigation) return;
+        event.preventDefault();
+        format(event.shiftKey ? "outdent" : "indent");
+        return;
+      }
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && event.ctrlKey))) {
         event.preventDefault(); moveHistory(key === "y" || event.shiftKey ? "redo" : "undo"); return;

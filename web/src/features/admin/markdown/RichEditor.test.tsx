@@ -2,6 +2,7 @@ import { Editor, editorViewCtx } from "@milkdown/core";
 import { TextSelection } from "@milkdown/prose/state";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, StrictMode, useState } from "react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RichEditor } from "./RichEditor";
@@ -37,6 +38,69 @@ async function setup(overrides: Partial<RichEditorProps> = {}) {
 }
 
 describe("RichEditor", () => {
+  it("uses the same undoable indentation transaction for Tab and Shift+Tab", async () => {
+    const editor = await setup({ value: "第一段\n\n第二段" });
+    act(() => { editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 2))); editor.view().focus(); });
+    await userEvent.tab();
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　第一段");
+    expect(editor.textbox).toHaveFocus();
+    const changes = vi.mocked(editor.props.onChange).mock.calls.length;
+    await userEvent.tab();
+    expect(vi.mocked(editor.props.onChange).mock.calls).toHaveLength(changes);
+    expect(editor.textbox).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("第一段");
+    act(() => editor.ref.current!.undo());
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　第一段");
+  });
+
+  it("uses Tab on a selection while retaining structured blocks", async () => {
+    const editor = await setup({ value: "# 标题\n\n第一段\n\n- 列表\n\n```js\n代码\n```\n\n第二段" });
+    act(() => { editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 1, editor.view().state.doc.content.size - 1))); editor.view().focus(); });
+    await userEvent.tab();
+    expect([...editor.textbox.querySelectorAll(":scope > p")].map((item) => item.textContent)).toEqual(["　　第一段", "　　第二段"]);
+    expect(editor.textbox.querySelector("h1")?.textContent).toBe("标题");
+    expect(editor.textbox.querySelector("li p")?.textContent).toBe("列表");
+    expect(editor.textbox.querySelector("pre code")?.textContent).toBe("代码");
+    await userEvent.tab({ shift: true });
+    expect([...editor.textbox.querySelectorAll(":scope > p")].map((item) => item.textContent)).toEqual(["第一段", "第二段"]);
+  });
+
+  it("preserves the existing list Tab nesting rules", async () => {
+    const editor = await setup({ value: "- 第一项\n- 第二项" });
+    let position = 0;
+    editor.view().state.doc.descendants((node, pos) => { if (node.type.name === "paragraph" && node.textContent === "第二项") position = pos + 1; });
+    act(() => { editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, position))); editor.view().focus(); });
+    await userEvent.tab();
+    expect(editor.textbox.querySelector("li li p")?.textContent).toBe("第二项");
+    expect(editor.textbox.textContent).not.toContain("　");
+    await userEvent.tab({ shift: true });
+    expect(editor.textbox.querySelector("li li")).toBeNull();
+    expect(editor.textbox.querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("lets Escape then Tab or Shift+Tab leave without running editor keymaps", async () => {
+    const editor = await setup({ value: "普通正文" });
+    const before = document.createElement("button"); before.textContent = "编辑器之前"; editor.container.prepend(before);
+    const after = document.createElement("button"); after.textContent = "编辑器之后"; editor.container.append(after);
+    act(() => editor.view().focus());
+    await userEvent.keyboard("{Escape}");
+    await userEvent.tab();
+    expect(after).toHaveFocus();
+    act(() => editor.view().focus());
+    await userEvent.keyboard("{Escape}");
+    await userEvent.tab({ shift: true });
+    expect(before).toHaveFocus();
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("普通正文");
+    expect(editor.props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps composition and modified Tab native", async () => {
+    const editor = await setup({ value: "普通正文" });
+    expect(fireEvent.keyDown(editor.textbox, { key: "Tab", keyCode: 229, isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(editor.textbox, { key: "Tab", ctrlKey: true })).toBe(true);
+    expect(editor.props.onChange).not.toHaveBeenCalled();
+  });
   it("indents a cursor paragraph explicitly, is idempotent, and has undoable outdent", async () => {
     const editor = await setup({ value: "第一段\n软换行\n\n第二段" });
     act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 4))));

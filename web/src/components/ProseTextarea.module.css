@@ -44,3 +44,15 @@
   font-size: 12px;
   color: #8b442f;
 }
+
+.shortcut {
+  display: block;
+  margin-bottom: 8px;
+  color: #71817b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .shortcut { display: none; }
+}

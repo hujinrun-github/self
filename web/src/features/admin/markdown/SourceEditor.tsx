@@ -8,7 +8,8 @@ import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutt
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 
-import type { SourceEditorHandle, SourceEditorProps } from "./editorTypes";
+import type { SourceEditorHandle, SourceEditorProps, TextEdit } from "./editorTypes";
+import { markdownFirstLineIndentEdit } from "./markdownTools";
 import styles from "./SourceEditor.module.css";
 
 const controlledUpdate = Annotation.define<boolean>();
@@ -39,6 +40,16 @@ function clamp(position: number, length: number) {
   return Math.max(0, Math.min(length, Number.isFinite(position) ? Math.trunc(position) : 0));
 }
 
+function applySourceEdit(view: EditorView, edit: TextEdit, userEvent = "input.toolbar") {
+  const from = clamp(edit.from, view.state.doc.length);
+  const to = Math.max(from, clamp(edit.to, view.state.doc.length));
+  const nextLength = view.state.doc.length - (to - from) + edit.insert.length;
+  const anchor = clamp(edit.anchor ?? from + edit.insert.length, nextLength);
+  const head = clamp(edit.head ?? anchor, nextLength);
+  view.dispatch({ changes: { from, to, insert: edit.insert }, selection: { anchor, head }, annotations: isolateHistory.of("full"), userEvent, scrollIntoView: true });
+  view.focus();
+}
+
 export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(function SourceEditor(props, ref) {
   const { id, label, value, lineWrapping, fontSize } = props;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -46,6 +57,7 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
   const propsRef = useRef(props);
   const wrappingRef = useRef(new Compartment());
   const attributesRef = useRef(new Compartment());
+  const releaseNextTab = useRef(false);
 
   useLayoutEffect(() => {
     propsRef.current = props;
@@ -59,19 +71,7 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
     applyEdit(edit) {
       const view = viewRef.current;
       if (!view) return;
-      const from = clamp(edit.from, view.state.doc.length);
-      const to = Math.max(from, clamp(edit.to, view.state.doc.length));
-      const nextLength = view.state.doc.length - (to - from) + edit.insert.length;
-      const anchor = clamp(edit.anchor ?? from + edit.insert.length, nextLength);
-      const head = clamp(edit.head ?? anchor, nextLength);
-      view.dispatch({
-        changes: { from, to, insert: edit.insert },
-        selection: { anchor, head },
-        annotations: isolateHistory.of("full"),
-        userEvent: "input.toolbar",
-        scrollIntoView: true,
-      });
-      view.focus();
+      applySourceEdit(view, edit);
     },
     focus() {
       viewRef.current?.focus();
@@ -141,6 +141,28 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
         if (update.docChanged || update.selectionSet) reportCursor(update.state);
       }),
       EditorView.domEventHandlers({
+        keydown: (event, view) => {
+          if (event.isComposing || event.keyCode === 229 || view.composing) return false;
+          if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) { releaseNextTab.current = true; return false; }
+          if (["Shift", "Control", "Meta", "Alt"].includes(event.key)) return false;
+          if (event.key !== "Tab") { releaseNextTab.current = false; return false; }
+          if (event.ctrlKey || event.metaKey || event.altKey) return false;
+          if (releaseNextTab.current) { releaseNextTab.current = false; return false; }
+          const value = view.state.doc.toString(), selection = view.state.selection.main;
+          const direction = event.shiftKey ? "outdent" : "indent";
+          const edit = markdownFirstLineIndentEdit(value, selection, direction);
+          const changed = value.slice(edit.from, edit.to) !== edit.insert;
+          if (!changed) {
+            // Idempotent Tab still belongs to an ordinary paragraph. In code,
+            // lists and other structural blocks, leave the existing key rules.
+            const other = markdownFirstLineIndentEdit(value, selection, direction === "indent" ? "outdent" : "indent");
+            if (value.slice(other.from, other.to) === other.insert) return false;
+          }
+          event.preventDefault();
+          if (changed) applySourceEdit(view, edit, "input.indent");
+          return true;
+        },
+        blur: () => { releaseNextTab.current = false; return false; },
         paste: (event) => acceptImages(event.clipboardData?.files, event),
         drop: (event) => acceptImages(event.dataTransfer?.files, event),
         dragover: (event) => {
