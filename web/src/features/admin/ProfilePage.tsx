@@ -1,6 +1,7 @@
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import { type FormEvent, type InputHTMLAttributes, useEffect, useState } from "react";
 
+import { ProseTextarea } from "../../components/ProseTextarea";
 import { APIRequestError, apiFetch } from "../../lib/api";
 import styles from "./Admin.module.css";
 import {
@@ -8,6 +9,7 @@ import {
   adminLocaleTabLabel,
   type TranslationLocale,
 } from "./adminI18n";
+import { markdownFirstLineIndentEdit } from "./markdown/markdownTools";
 import { translationActionError } from "./translationErrors";
 import { TranslationWorkflow } from "./TranslationWorkflow";
 
@@ -352,6 +354,7 @@ export function ProfilePage() {
 
       {currentTranslation ? (
         <ProfileTranslationEditor
+          key={translationLocale}
           generating={saving}
           locale={translationLocale!}
           onGenerate={() => translationLocale && void generateTranslation(translationLocale)}
@@ -412,6 +415,7 @@ export function ProfilePage() {
             <Field
               error={fieldErrors.bio}
               label="详细介绍"
+              markdown
               onChange={(value) => setProfile({ ...profile, bio: value })}
               textarea
               value={profile.bio}
@@ -421,7 +425,7 @@ export function ProfilePage() {
           <section className={styles.formSection}>
             <h2>首页搜索展示</h2>
             <Field label="搜索标题" helpText="留空时使用姓名、一句话介绍和作品集名称。" onChange={(value) => setProfile({ ...profile, seo_title: value })} value={profile.seo_title} />
-            <Field label="搜索描述" helpText="用自然的语句介绍你的专业方向和作品。留空时使用摘要。" onChange={(value) => setProfile({ ...profile, seo_description: value })} textarea value={profile.seo_description} />
+            <Field label="搜索描述" helpText="用自然的语句介绍你的专业方向和作品。留空时使用摘要。" onChange={(value) => setProfile({ ...profile, seo_description: value })} paragraphFormatting={false} textarea value={profile.seo_description} />
           </section>
 
           <SocialLinksEditor
@@ -504,13 +508,13 @@ function ProfileTranslationEditor({
       <section className={styles.formSection}>
         <h2>辅助语言文案</h2>
         <Field label="摘要" onChange={(value) => update("summary", value)} textarea value={translation.summary} />
-        <Field label="详细介绍" onChange={(value) => update("bio", value)} textarea value={translation.bio} />
+        <Field label="详细介绍" markdown onChange={(value) => update("bio", value)} textarea value={translation.bio} />
       </section>
 
       <section className={styles.formSection}>
         <h2>首页搜索展示</h2>
         <Field label="搜索标题" onChange={(value) => update("seo_title", value)} value={translation.seo_title} />
-        <Field label="搜索描述" onChange={(value) => update("seo_description", value)} textarea value={translation.seo_description} />
+        <Field label="搜索描述" onChange={(value) => update("seo_description", value)} paragraphFormatting={false} textarea value={translation.seo_description} />
       </section>
 
       <section className={styles.formSection}>
@@ -632,7 +636,9 @@ function Field({
   id,
   inputMode,
   label,
+  markdown = false,
   onChange,
+  paragraphFormatting = true,
   placeholder,
   textarea = false,
   value,
@@ -642,7 +648,9 @@ function Field({
   id?: string;
   inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
   label: string;
+  markdown?: boolean;
   onChange: (value: string) => void;
+  paragraphFormatting?: boolean;
   placeholder?: string;
   textarea?: boolean;
   value: string;
@@ -651,7 +659,17 @@ function Field({
   return (
     <div className={styles.field}>
       <label htmlFor={fieldID}>{label}</label>
-      {textarea ? (
+      {textarea && paragraphFormatting ? (
+        <ProseTextarea
+          id={fieldID}
+          toolbarLabel={`${label}段落格式`}
+          paragraphEdit={markdown ? markdownFirstLineIndentEdit : undefined}
+          continueIndentation={!markdown}
+          onValueChange={onChange}
+          placeholder={placeholder}
+          value={value}
+        />
+      ) : textarea ? (
         <textarea id={fieldID} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} value={value} />
       ) : (
         <input

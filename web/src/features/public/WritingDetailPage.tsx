@@ -214,7 +214,7 @@ export function WritingDetailPage() {
                 <div className={styles.articleHeaderCopy}>
                   <p className={styles.sectionIndex}>{pageCopy.reading}</p>
                   <h1 className={styles.articleTitle}>{detail?.item.title ?? (detailError === "notFound" ? copy.notFound : detailError ? statusCopy.failed : statusCopy.loading)}</h1>
-                  {detail?.item.excerpt ? <p className={styles.articleLede}>{detail.item.excerpt}</p> : null}
+                  {detail?.item.excerpt ? <p className={`${styles.articleLede} ${styles.proseText}`}>{detail.item.excerpt}</p> : null}
                 </div>
                 <WritingEngagementSummary engagement={engagement} locale={locale} />
               </div>
@@ -318,7 +318,7 @@ export function WritingDetailPage() {
                   {relatedLinks.map((item) => (
                     <Link className={styles.relatedWritingLink} key={item.id} to={withLocale(locale, `/writing/${item.slug}`)}>
                       <span>{item.title}</span>
-                      {item.excerpt ? <small>{item.excerpt}</small> : null}
+                      {item.excerpt ? <small className={styles.proseText}>{item.excerpt}</small> : null}
                     </Link>
                   ))}
                 </div>

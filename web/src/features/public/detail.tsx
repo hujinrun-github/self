@@ -61,7 +61,7 @@ export function DetailPage({ endpoint }: { endpoint: string }) {
       <article className={`${styles.articleSection} ${styles.detailPage}`}>
         <header className={styles.articleHeader}>
           <h1 className={styles.articleTitle}>{detail?.item.title ?? copy.notFound}</h1>
-          <p className={styles.articleLede}>{detail?.item.summary ?? detail?.item.excerpt}</p>
+          <p className={`${styles.articleLede} ${styles.proseText}`}>{detail?.item.summary ?? detail?.item.excerpt}</p>
         </header>
         <div className={styles.articleBody}>
           <MarkdownView markdown={detail?.item.content_md ?? ""} media={detail?.item.media ?? {}} />

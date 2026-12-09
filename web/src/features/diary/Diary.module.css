@@ -39,6 +39,7 @@
 .entryTitle { font-family:Georgia,"Noto Serif SC","Songti SC",serif; font-weight:650; font-size:21px; color:var(--diary-ink); background:none; border:0; text-align:left; padding:0; cursor:pointer; min-height:44px; line-height:1.5; overflow-wrap:anywhere; }
 .entryTitle:hover { color:var(--diary-green); text-decoration:underline; text-underline-offset:4px; }
 .excerpt { font-size:15px; line-height:1.8; margin:6px 0 16px; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.excerptIndented { white-space:pre-wrap; }
 .entryContent .media img { max-height:220px; }
 .entryContent .media video { max-width:260px; max-height:160px; }
 .mediaList { display:grid; gap:14px; min-width:0; }

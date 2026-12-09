@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode"
 
 	"portfolio/internal/i18n"
 )
@@ -54,10 +55,10 @@ func (s *Service) generateProjectDeepSeek(ctx context.Context, source ProjectTra
 
 	generated.Title = strings.TrimSpace(generated.Title)
 	generated.Slug = strings.TrimSpace(generated.Slug)
-	generated.Summary = strings.TrimSpace(generated.Summary)
+	generated.Summary = trimGeneratedProse(generated.Summary)
 	generated.SEOTitle = strings.TrimSpace(generated.SEOTitle)
 	generated.SEODescription = strings.TrimSpace(generated.SEODescription)
-	generated.ContentMD = strings.TrimSpace(generated.ContentMD)
+	generated.ContentMD = trimGeneratedProse(generated.ContentMD)
 	if generated.Title == "" || generated.Slug == "" || generated.Summary == "" ||
 		(strings.TrimSpace(source.ContentMD) != "" && generated.ContentMD == "") {
 		return GeneratedProjectTranslation{}, ErrInvalidResponse
@@ -78,7 +79,7 @@ func (s *Service) generateProfileDeepSeek(ctx context.Context, source ProfileTra
 
 	generated.Name = strings.TrimSpace(generated.Name)
 	generated.Headline = strings.TrimSpace(generated.Headline)
-	generated.Summary = strings.TrimSpace(generated.Summary)
+	generated.Summary = trimGeneratedProse(generated.Summary)
 	generated.SEOTitle = strings.TrimSpace(generated.SEOTitle)
 	generated.SEODescription = strings.TrimSpace(generated.SEODescription)
 	if strings.TrimSpace(generated.Bio) == "" {
@@ -107,10 +108,10 @@ func (s *Service) generateWritingDeepSeek(ctx context.Context, source WritingTra
 
 	generated.Title = strings.TrimSpace(generated.Title)
 	generated.Slug = strings.TrimSpace(generated.Slug)
-	generated.Excerpt = strings.TrimSpace(generated.Excerpt)
+	generated.Excerpt = trimGeneratedProse(generated.Excerpt)
 	generated.SEOTitle = strings.TrimSpace(generated.SEOTitle)
 	generated.SEODescription = strings.TrimSpace(generated.SEODescription)
-	generated.ContentMD = strings.TrimSpace(generated.ContentMD)
+	generated.ContentMD = trimGeneratedProse(generated.ContentMD)
 	if generated.Title == "" || generated.Slug == "" || (strings.TrimSpace(source.Excerpt) != "" && generated.Excerpt == "") {
 		return GeneratedWritingTranslation{}, ErrInvalidResponse
 	}
@@ -131,7 +132,7 @@ func (s *Service) generateWritingExcerptDeepSeek(ctx context.Context, source Wri
 		return GeneratedWritingExcerpt{}, err
 	}
 
-	generated.Excerpt = strings.TrimSpace(generated.Excerpt)
+	generated.Excerpt = trimGeneratedProse(generated.Excerpt)
 	if generated.Excerpt == "" {
 		return GeneratedWritingExcerpt{}, ErrInvalidResponse
 	}
@@ -151,7 +152,7 @@ func (s *Service) generateTalkDeepSeek(ctx context.Context, source TalkTranslati
 
 	generated.Title = strings.TrimSpace(generated.Title)
 	generated.Slug = strings.TrimSpace(generated.Slug)
-	generated.Summary = strings.TrimSpace(generated.Summary)
+	generated.Summary = trimGeneratedProse(generated.Summary)
 	generated.EventName = strings.TrimSpace(generated.EventName)
 	generated.SEOTitle = strings.TrimSpace(generated.SEOTitle)
 	generated.SEODescription = strings.TrimSpace(generated.SEODescription)
@@ -175,11 +176,20 @@ func (s *Service) generateExperienceDeepSeek(ctx context.Context, source Experie
 	generated.Period = strings.TrimSpace(generated.Period)
 	generated.Title = strings.TrimSpace(generated.Title)
 	generated.Organization = strings.TrimSpace(generated.Organization)
-	generated.Description = strings.TrimSpace(generated.Description)
+	generated.Description = trimGeneratedProse(generated.Description)
 	if generated.Period == "" || generated.Title == "" || generated.Organization == "" || generated.Description == "" {
 		return GeneratedExperienceTranslation{}, ErrInvalidResponse
 	}
 	return generated, nil
+}
+
+// Preserve author-visible full-width paragraph indentation while keeping the
+// existing blank-response rejection and trimming provider wrapper whitespace.
+func trimGeneratedProse(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	return strings.TrimFunc(value, func(r rune) bool { return r != '\u3000' && unicode.IsSpace(r) })
 }
 
 func (s *Service) deepSeekJSON(ctx context.Context, systemPrompt string, userPrompt string, target any) error {

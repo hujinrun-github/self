@@ -322,7 +322,7 @@ func generateWritingExcerptHandler(generator ContentTranslationGenerator) http.H
 			return
 		}
 		source = normalizeWritingExcerptSource(source)
-		if source.Title == "" && source.ContentMD == "" {
+		if source.Title == "" && strings.TrimSpace(source.ContentMD) == "" {
 			httpserver.WriteError(w, http.StatusBadRequest, "validation_error", "Writing title or markdown body is required", nil)
 			return
 		}
@@ -338,7 +338,6 @@ func generateWritingExcerptHandler(generator ContentTranslationGenerator) http.H
 
 func normalizeWritingExcerptSource(source translation.WritingExcerptSource) translation.WritingExcerptSource {
 	source.Title = strings.TrimSpace(source.Title)
-	source.ContentMD = strings.TrimSpace(source.ContentMD)
 	tags := make([]string, 0, len(source.Tags))
 	for _, tag := range source.Tags {
 		if normalized := strings.TrimSpace(tag); normalized != "" {

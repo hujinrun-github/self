@@ -278,6 +278,11 @@
   font-weight: 550;
 }
 
+.proseText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .lede {
   margin: 0;
   color: var(--public-muted);

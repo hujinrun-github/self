@@ -1,9 +1,12 @@
 import { rewriteRemoteImageURLs } from "../../../lib/media";
+import { FIRST_LINE_INDENT } from "../../../lib/firstLineIndent";
+import { GFM, parser } from "@lezer/markdown";
 import type { TextEdit, TextSelection } from "./editorTypes";
 
 export type FormatAction =
   | "bold" | "italic" | "strike" | "inlineCode"
   | "quote" | "bulletList" | "orderedList" | "taskList"
+  | "indent" | "outdent"
   | "divider" | "heading1" | "heading2" | "heading3";
 
 const inlineFormats = {
@@ -12,6 +15,10 @@ const inlineFormats = {
   strike: { marker: "~~", placeholder: "删除线文本" },
   inlineCode: { marker: "`", placeholder: "代码" },
 } as const;
+
+// Reuse the standalone GFM parser without pulling CodeMirror's editor runtime
+// out of the lazy source-editor chunk and into every admin page.
+const markdownStructureParser = parser.configure(GFM);
 
 function normalizedSelection(value: string, selection: TextSelection): TextSelection {
   const clamp = (position: number) => Number.isFinite(position) ? Math.max(0, Math.min(value.length, Math.trunc(position))) : 0;
@@ -79,6 +86,7 @@ function wrapInline(content: string, marker: string) {
 }
 
 export function formatEdit(value: string, selection: TextSelection, action: FormatAction): TextEdit {
+  if (action === "indent" || action === "outdent") return markdownFirstLineIndentEdit(value, selection, action);
   const { from, to } = normalizedSelection(value, selection);
   if (action in inlineFormats) {
     const { marker, placeholder } = inlineFormats[action as keyof typeof inlineFormats];
@@ -195,6 +203,47 @@ export function formatEdit(value: string, selection: TextSelection, action: Form
     return selectedEdit(lineFrom, lineTo, insert, placeholderOffset, placeholderLength);
   }
   return selectedEdit(lineFrom, lineTo, insert);
+}
+
+/** First-line indentation is literal text in ordinary, top-level paragraphs.
+ * The syntax tree keeps code, list nesting, headings and tables untouched. */
+export function markdownFirstLineIndentEdit(value: string, selection: TextSelection, direction: "indent" | "outdent"): TextEdit {
+  const { from, to } = normalizedSelection(value, selection);
+  const tree = markdownStructureParser.parse(value);
+  const changes: Array<{ from: number; to: number; insert: string }> = [];
+  const overlaps = (start: number, end: number) => from === to ? from >= start && from <= end : start < to && end > from;
+  const add = (start: number) => {
+    const existing = value.slice(start).match(/^\u3000*/)?.[0] ?? "";
+    const insert = direction === "indent" ? FIRST_LINE_INDENT : "";
+    if (existing !== insert) changes.push({ from: start, to: start + existing.length, insert });
+  };
+  let insideBlock = false;
+  tree.iterate({ enter(node) {
+    if (node.node.parent?.name !== "Document") return;
+    if (node.name === "Paragraph" && overlaps(node.from, node.to)) add(node.from);
+    if (from === to && from >= node.from && from <= node.to) insideBlock = true;
+  } });
+  if (from === to && !insideBlock) {
+    const lineStart = value.slice(0, from).lastIndexOf("\n") + 1;
+    const nextLine = value.indexOf("\n", from);
+    const lineEnd = nextLine < 0 ? value.length : nextLine;
+    if (/^[ \t\r]*$/.test(value.slice(lineStart, lineEnd)) && !/^(?: {4}|\t)/.test(value.slice(lineStart, lineEnd))) add(lineStart);
+  }
+  if (!changes.length) return { from, to, insert: value.slice(from, to), anchor: from, head: to };
+  const first = changes[0].from;
+  const last = changes.at(-1)!.to;
+  let insert = value.slice(first, last);
+  for (const change of [...changes].reverse()) insert = insert.slice(0, change.from - first) + change.insert + insert.slice(change.to - first);
+  const map = (position: number) => {
+    let offset = 0;
+    for (const change of changes) {
+      if (position < change.from) break;
+      if (position <= change.to) return change.from + offset + change.insert.length;
+      offset += change.insert.length - (change.to - change.from);
+    }
+    return position + offset;
+  };
+  return { from: first, to: last, insert, anchor: map(from), head: map(to) };
 }
 
 export function tableMarkdown(rows: number, columns: number): string {

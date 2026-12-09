@@ -99,6 +99,46 @@ describe("Markdown formatting", () => {
   });
 });
 
+describe("Markdown first-line indentation", () => {
+  it("indents only the current paragraph's first line and maps the caret", () => {
+    const value = "第一段首行\n同一段的软换行\n\n第二段";
+    const caret = value.indexOf("软换行");
+    const edit = formatEdit(value, { from: caret, to: caret }, "indent");
+    expect(apply(value, edit)).toBe("　　第一段首行\n同一段的软换行\n\n第二段");
+    expect(edit.anchor).toBe(caret + 2);
+    expect(edit.head).toBe(caret + 2);
+  });
+
+  it("handles several selected paragraphs without accumulating indentation", () => {
+    const value = "第一段\n\n第二段\n续行\n\n第三段";
+    const end = value.indexOf("第三段");
+    const first = formatEdit(value, { from: 1, to: end }, "indent");
+    const indented = apply(value, first);
+    expect(indented).toBe("　　第一段\n\n　　第二段\n续行\n\n第三段");
+    const again = formatEdit(indented, { from: first.anchor!, to: first.head! }, "indent");
+    expect(apply(indented, again)).toBe(indented);
+    const removed = formatEdit(indented, { from: first.anchor!, to: first.head! }, "outdent");
+    expect(apply(indented, removed)).toBe(value);
+  });
+
+  it("keeps lists, code, headings, tables, quotes and HTML blocks intact", () => {
+    const value = "# 标题\n\n普通段落\n\n- 列表\n  续行\n\n> 引用\n\n```md\n代码内容\n\n代码空行之后\n```\n\n    缩进代码\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n<div>HTML</div>\n\nSetext标题\n---\n\n最后一段";
+    const edit = formatEdit(value, { from: 0, to: value.length }, "indent");
+    expect(apply(value, edit)).toBe(value.replace("普通段落", "　　普通段落").replace("最后一段", "　　最后一段"));
+    const codeBlank = value.indexOf("\n\n代码空行之后") + 1;
+    expect(apply(value, formatEdit(value, { from: codeBlank, to: codeBlank }, "indent"))).toBe(value);
+  });
+
+  it("can start an empty normal paragraph without changing CRLF or neighboring structures", () => {
+    expect(apply("", formatEdit("", { from: 0, to: 0 }, "indent"))).toBe("　　");
+    const value = "# 标题\r\n\r\n正文\r\n\r\n下一段";
+    const caret = value.indexOf("正文") + 1;
+    expect(apply(value, formatEdit(value, { from: caret, to: caret }, "indent"))).toBe(value.replace("正文", "　　正文"));
+    const blank = "\n\n正文";
+    expect(apply(blank, formatEdit(blank, { from: 0, to: 0 }, "indent"))).toBe("　　\n\n正文");
+  });
+});
+
 describe("Markdown insertion", () => {
   it("creates bounded tables with the requested number of body rows", () => {
     expect(tableMarkdown(2, 2)).toBe("| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n| 内容 | 内容 |");

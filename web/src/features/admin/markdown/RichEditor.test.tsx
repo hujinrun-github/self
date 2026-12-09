@@ -37,6 +37,61 @@ async function setup(overrides: Partial<RichEditorProps> = {}) {
 }
 
 describe("RichEditor", () => {
+  it("indents a cursor paragraph explicitly, is idempotent, and has undoable outdent", async () => {
+    const editor = await setup({ value: "第一段\n软换行\n\n第二段" });
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 4))));
+    act(() => editor.ref.current!.format("indent"));
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　第一段 软换行");
+    const emitted = vi.mocked(editor.props.onChange).mock.calls.length;
+    act(() => editor.ref.current!.format("indent"));
+    expect(vi.mocked(editor.props.onChange).mock.calls).toHaveLength(emitted);
+    act(() => editor.ref.current!.undo());
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("第一段 软换行");
+    act(() => editor.ref.current!.redo());
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　第一段 软换行");
+    act(() => editor.ref.current!.format("outdent"));
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("第一段 软换行");
+    act(() => editor.ref.current!.undo());
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　第一段 软换行");
+  });
+
+  it("indents selected top-level paragraphs while retaining code, lists, headings and quotes", async () => {
+    const editor = await setup({ value: "# 标题\n\n第一段\n\n- 列表正文\n\n> 引用正文\n\n```js\nconst example = 1\n```\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n第二段" });
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 1, editor.view().state.doc.content.size - 1))));
+    act(() => editor.ref.current!.format("indent"));
+    const paragraphs = [...editor.textbox.querySelectorAll(":scope > p")].map((paragraph) => paragraph.textContent);
+    expect(paragraphs).toEqual(["　　第一段", "　　第二段"]);
+    expect(editor.textbox.querySelector("h1")?.textContent).toBe("标题");
+    expect(editor.textbox.querySelector("li p")?.textContent).toBe("列表正文");
+    expect(editor.textbox.querySelector("blockquote p")?.textContent).toBe("引用正文");
+    expect(editor.textbox.querySelector("pre code")?.textContent).toBe("const example = 1");
+    expect(editor.textbox.querySelector("table p")?.textContent).toBe("列");
+    act(() => editor.ref.current!.format("outdent"));
+    expect([...editor.textbox.querySelectorAll(":scope > p")].map((paragraph) => paragraph.textContent)).toEqual(["第一段", "第二段"]);
+  });
+
+  it("keeps an indented empty paragraph's spaces through an edit and reload", async () => {
+    const editor = await setup({ value: "" });
+    act(() => editor.ref.current!.format("indent"));
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　");
+    act(() => editor.view().dispatch(editor.view().state.tr.insertText("新正文")));
+    const serialized = vi.mocked(editor.props.onChange).mock.calls.at(-1)![0];
+    expect(serialized).toContain("　　新正文");
+    editor.rerender(<RichEditor {...editor.props} value={serialized} ref={editor.ref} />);
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　新正文");
+  });
+  it("preserves literal ideographic paragraph indentation through parse, edits and reload", async () => {
+    const original = "　　中文第一段。\n\n　　中文第二段。";
+    const editor = await setup({ value: original });
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　中文第一段。");
+    act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.atEnd(editor.view().state.doc))));
+    act(() => editor.ref.current!.insertMarkdown("新增文字", false, false));
+    const serialized = vi.mocked(editor.props.onChange).mock.calls.at(-1)![0];
+    expect(serialized).toContain("　　中文第一段。");
+    expect(serialized).toContain("　　中文第二段。");
+    editor.rerender(<RichEditor {...editor.props} value={serialized} ref={editor.ref} />);
+    expect(editor.textbox.querySelector("p")?.textContent).toBe("　　中文第一段。");
+  });
   it("inserts code and table blocks without flattening them into the current paragraph", async () => {
     const editor = await setup({ value: "原有正文" });
     act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.atEnd(editor.view().state.doc))));

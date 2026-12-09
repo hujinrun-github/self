@@ -1,8 +1,10 @@
 import { AlertCircle, FileText, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { ProseTextarea } from "../../components/ProseTextarea";
 import { APIRequestError } from "../../lib/api";
 import styles from "./Admin.module.css";
+import { markdownFirstLineIndentEdit } from "./markdown/markdownTools";
 import {
   commitWritingImport,
   requestWritingImportPreview,
@@ -242,6 +244,7 @@ export function WritingImportDialog({
                 />
                 <Field
                   label="正文"
+                  markdown
                   onChange={(value) => setDraft((current) => ({ ...current, content_md: value }))}
                   textarea
                   value={draft.content_md}
@@ -310,11 +313,13 @@ export function WritingImportDialog({
 
 function Field({
   label,
+  markdown = false,
   onChange,
   textarea = false,
   value,
 }: {
   label: string;
+  markdown?: boolean;
   onChange: (value: string) => void;
   textarea?: boolean;
   value: string;
@@ -324,7 +329,14 @@ function Field({
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
       {textarea ? (
-        <textarea id={id} onChange={(event) => onChange(event.target.value)} value={value} />
+        <ProseTextarea
+          id={id}
+          toolbarLabel={`${label}段落格式`}
+          paragraphEdit={markdown ? markdownFirstLineIndentEdit : undefined}
+          continueIndentation={!markdown}
+          onValueChange={onChange}
+          value={value}
+        />
       ) : (
         <input id={id} onChange={(event) => onChange(event.target.value)} type="text" value={value} />
       )}

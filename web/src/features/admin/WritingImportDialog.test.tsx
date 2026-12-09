@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -160,5 +160,33 @@ describe("WritingImportDialog", () => {
         title: "更新后的标题",
       },
     });
+  });
+
+  it("commits formatted preview paragraphs while preserving Markdown structure and code prefixes", async () => {
+    const markdown = "---\ntitle: 示例\n---\n\n# 导入\n\n第一段\n\n    existing()\n\n```ts\n　　const keep = 1;\n```\n\n- 保留列表\n\n第二段";
+    const formatted = markdown.replace("第一段", "　　第一段").replace("第二段", "　　第二段");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(createPreviewResponse({ parsed: {
+        content_md: markdown, excerpt: "摘要第一段\n摘要第二段", slug: "preview", tags: [], title: "导入标题",
+      } })), { headers: { "Content-Type": "application/json" }, status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ writing: { id: 41, content_md: formatted, excerpt: "　　摘要第一段\n　　摘要第二段", slug: "preview", title: "导入标题" } }), { headers: { "Content-Type": "application/json" }, status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithApp(<WritingImportDialog initialPreviewToken="preview-token" mode="create" onClose={() => undefined} open />);
+
+    const body = await screen.findByLabelText<HTMLTextAreaElement>("正文");
+    const excerpt = screen.getByLabelText<HTMLTextAreaElement>("摘要");
+    for (const [input, label] of [[excerpt, "摘要段落格式"], [body, "正文段落格式"]] as const) {
+      input.focus();
+      input.setSelectionRange(0, input.value.length);
+      await userEvent.click(within(screen.getByLabelText(label)).getByRole("button", { name: "首行缩进" }));
+    }
+    expect(body).toHaveValue(formatted);
+    expect(excerpt).toHaveValue("　　摘要第一段\n　　摘要第二段");
+    body.setSelectionRange(body.value.indexOf("const keep"), body.value.indexOf("const keep"));
+    expect(fireEvent.keyDown(body, { key: "Enter" })).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "确认提交" }));
+
+    const commitBody = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body));
+    expect(commitBody.payload).toMatchObject({ content_md: formatted, excerpt: "　　摘要第一段\n　　摘要第二段" });
   });
 });

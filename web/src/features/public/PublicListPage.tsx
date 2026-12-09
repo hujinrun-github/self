@@ -39,6 +39,7 @@ type LocalizedListResponse = {
 type PreviewCard = {
   body: string;
   kicker: string;
+  prose?: boolean;
   prominent?: boolean;
   title: string;
 };
@@ -195,7 +196,7 @@ export function PublicListPage({ resource }: { resource: Resource }) {
               >
                 <span className={styles.previewKicker}>{preview.kicker}</span>
                 <strong>{preview.title}</strong>
-                <p className={styles.muted}>{preview.body}</p>
+                <p className={`${styles.muted} ${preview.prose ? styles.proseText : ""}`}>{preview.body}</p>
               </article>
             ))}
           </div>
@@ -350,7 +351,7 @@ function WritingEntryCard({
           ))}
         </div>
         <h2>{entry.title}</h2>
-        <p className={styles.muted}>{entry.description}</p>
+        <p className={`${styles.muted} ${entry.href ? styles.proseText : ""}`}>{entry.description}</p>
       </div>
       {entry.href ? (
         <span aria-hidden="true" className={styles.editorialArrow}>
@@ -398,7 +399,7 @@ function ProjectShowcaseCard({
           ))}
         </div>
         <h2>{entry.title}</h2>
-        <p className={styles.muted}>{entry.description}</p>
+        <p className={`${styles.muted} ${entry.href ? styles.proseText : ""}`}>{entry.description}</p>
         {entry.chips.length > 0 ? (
           <div className={styles.chipRow}>
             {entry.chips.slice(0, 4).map((value) => (
@@ -456,6 +457,7 @@ function previewCards(items: Item[], resource: Resource, locale: Locale): Previe
   return items.slice(0, 3).map((item, index) => ({
     body: itemSummary(item, resource, pageCopy.collectionSupport),
     kicker: item.featured || index === 0 ? pageCopy.featuredLabel : pageCopy.itemLabel,
+    prose: Boolean((resource === "writing" ? item.excerpt : item.summary)?.trim()),
     prominent: item.featured || index === 0,
     title: item.title,
   }));

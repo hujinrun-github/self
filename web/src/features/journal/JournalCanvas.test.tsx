@@ -422,6 +422,35 @@ describe("JournalCanvas", () => {
     expect(screen.getByLabelText("元素内容")).toHaveValue("新的中文内容");
   });
 
+  it.each(["text", "note", "photo"] as const)("preserves %s paragraph formatting in scene updates and canvas undo", async (type) => {
+    const initial = textScene();
+    initial.elements[0].type = type;
+    const onChange = vi.fn();
+    render(<Editable initial={initial} onChange={onChange} />);
+    await userEvent.click(screen.getByTestId("journal-element-text-one"));
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>(type === "photo" ? "照片说明" : "元素内容");
+    textarea.focus();
+    fireEvent.change(textarea, { target: { value: "第一段\n第二段" } });
+    textarea.setSelectionRange(0, textarea.value.length);
+    await userEvent.click(screen.getByRole("button", { name: "首行缩进" }));
+    expect(onChange.mock.lastCall?.[0].elements[0].text).toBe("　　第一段\n　　第二段");
+    expect(textarea).toHaveFocus();
+    fireEvent.blur(textarea);
+    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(textarea).toHaveValue("记得今天");
+    await userEvent.click(screen.getByRole("button", { name: "重做" }));
+    expect(textarea).toHaveValue("　　第一段\n　　第二段");
+  });
+
+  it("keeps sticker symbols free of paragraph formatting controls", async () => {
+    const initial = textScene();
+    initial.elements[0].type = "sticker";
+    render(<Editable initial={initial} />);
+    await userEvent.click(screen.getByTestId("journal-element-text-one"));
+    expect(screen.getByLabelText("贴纸符号")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "首行缩进" })).not.toBeInTheDocument();
+  });
+
   it("prevents locked element edits and allows unlocking from its inspector", async () => {
     const initial = textScene();
     initial.elements[0].locked = true;
@@ -431,12 +460,15 @@ describe("JournalCanvas", () => {
       screen.getByRole("button", { name: "文字：记得今天（已锁定）" }),
     );
     expect(screen.getByLabelText("元素内容")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "首行缩进" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消缩进" })).toBeDisabled();
     fireEvent.keyDown(screen.getByLabelText("手帐画布编辑器"), {
       key: "Delete",
     });
     expect(onChange).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "解锁元素" }));
     expect(screen.getByLabelText("元素内容")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "首行缩进" })).toBeEnabled();
     expect(onChange.mock.lastCall?.[0].elements[0].locked).toBe(false);
   });
 

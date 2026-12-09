@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import type { JournalAsset, JournalElement, JournalScene } from "./types";
 import type { Locale } from "../public/locale";
+import { ProseTextarea } from "../../components/ProseTextarea";
 import {
   expandJournalScene,
   journalElementID,
@@ -1187,33 +1188,41 @@ function JournalCanvasSession({
                     此元素已锁定，解锁后可以编辑。
                   </p>
                 )}
-                <label className={styles.property}>
-                  {selected.type === "photo"
-                    ? "照片说明"
-                    : selected.type === "sticker"
-                      ? "贴纸符号"
-                      : "内容"}
-                  <textarea
-                    key={selected.id}
-                    aria-label={
-                      selected.type === "photo"
-                        ? "照片说明"
-                        : selected.type === "sticker"
-                          ? "贴纸符号"
-                          : "元素内容"
-                    }
-                    value={selected.text ?? ""}
-                    disabled={!editable || selected.locked}
-                    rows={selected.type === "sticker" ? 2 : 5}
-                    maxLength={20000}
-                    onChange={(event) =>
-                      editText(selected.id, event.currentTarget.value)
-                    }
-                    onBlur={() => {
-                      textEditID.current = null;
-                    }}
-                  />
-                </label>
+                <div className={styles.property}>
+                  <label htmlFor={`${inspectorID}-element-content`}>
+                    {selected.type === "photo"
+                      ? "照片说明"
+                      : selected.type === "sticker"
+                        ? "贴纸符号"
+                        : "内容"}
+                  </label>
+                  {selected.type === "sticker" ? (
+                    <textarea
+                      key={selected.id}
+                      id={`${inspectorID}-element-content`}
+                      aria-label="贴纸符号"
+                      value={selected.text ?? ""}
+                      disabled={!editable || selected.locked}
+                      rows={2}
+                      maxLength={20000}
+                      onChange={(event) => editText(selected.id, event.currentTarget.value)}
+                      onBlur={() => { textEditID.current = null; }}
+                    />
+                  ) : (
+                    <ProseTextarea
+                      key={selected.id}
+                      id={`${inspectorID}-element-content`}
+                      aria-label={selected.type === "photo" ? "照片说明" : "元素内容"}
+                      toolbarLabel={selected.type === "photo" ? "照片说明段落格式" : "元素内容段落格式"}
+                      value={selected.text ?? ""}
+                      disabled={!editable || selected.locked}
+                      rows={5}
+                      maxLength={20000}
+                      onValueChange={(text) => editText(selected.id, text)}
+                      onBlur={() => { textEditID.current = null; }}
+                    />
+                  )}
+                </div>
                 {selected.type === "photo" ? (
                   <button
                     type="button"

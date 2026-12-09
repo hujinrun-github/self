@@ -1,6 +1,6 @@
 import {
   Bold, Braces, Code, Columns2, Download, Eye, FileCode2, ImagePlus, Italic,
-  Keyboard, Link2, List, ListOrdered, ListTodo, Maximize2, Minimize2, Minus, MoreHorizontal,
+  IndentDecrease, IndentIncrease, Keyboard, Link2, List, ListOrdered, ListTodo, Maximize2, Minimize2, Minus, MoreHorizontal,
   PanelLeft, PenLine, Quote, Redo2, Search, Settings2, Strikethrough, Table2, Undo2, X,
 } from "lucide-react";
 import {
@@ -130,7 +130,11 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
     if (effectiveMode === "rich") { richRef.current?.format(action); return; }
     const editor = sourceRef.current;
     if (!editor) return;
-    ensureEditing(() => editor.applyEdit(formatEdit(latestValue.current, editor.getSelection(), action)));
+    ensureEditing(() => {
+      const edit = formatEdit(latestValue.current, editor.getSelection(), action);
+      if ((action === "indent" || action === "outdent") && latestValue.current.slice(edit.from, edit.to) === edit.insert) { editor.focus(); return; }
+      editor.applyEdit(edit);
+    });
   }
 
   function openInsert(kind: InsertKind) {
@@ -255,6 +259,7 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
         {moreToolsOpen ? <div className={styles.moreTools} id={`${id}-more-tools`} role="toolbar" aria-label="更多 Markdown 工具">
           <label className={styles.mobileHeading}>插入标题<select aria-label="插入标题" value="" onChange={(event) => { if (event.target.value) { format(event.target.value as FormatAction); setMoreToolsOpen(false); } }}><option value="" disabled>选择层级</option><option value="heading1">一级标题</option><option value="heading2">二级标题</option><option value="heading3">三级标题</option></select></label>
           {([
+            ["indent", "首行缩进", IndentIncrease], ["outdent", "取消缩进", IndentDecrease],
             ["strike", "删除线", Strikethrough], ["inlineCode", "行内代码", Code], ["quote", "引用", Quote],
             ["bulletList", "无序列表", List], ["orderedList", "有序列表", ListOrdered], ["taskList", "任务清单", ListTodo], ["divider", "分隔线", Minus],
           ] as const).map(([action, text, Icon]) => <ToolButton key={action} label={text} caption={text} icon={Icon} onClick={() => { format(action); setMoreToolsOpen(false); }} />)}
@@ -277,6 +282,8 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
           <ToolButton label="行内代码" icon={Code} onClick={() => format("inlineCode")} />
         </div>
         <div className={styles.toolGroup}>
+          <ToolButton label="首行缩进" caption="首行缩进" icon={IndentIncrease} onClick={() => format("indent")} />
+          <ToolButton label="取消缩进" caption="取消缩进" icon={IndentDecrease} onClick={() => format("outdent")} />
           <ToolButton label="引用" icon={Quote} onClick={() => format("quote")} />
           <ToolButton label="无序列表" icon={List} onClick={() => format("bulletList")} />
           <ToolButton label="有序列表" icon={ListOrdered} onClick={() => format("orderedList")} />

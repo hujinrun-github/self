@@ -125,6 +125,29 @@ describe("diary recording resource lifecycle", () => {
 });
 
 describe("diary save concurrency", () => {
+  it("autosaves paragraph indentation and its removal through the existing diary revision flow", async () => {
+    const original = { ...entry, body: "第一段\n第二段" };
+    vi.spyOn(diaryAPI, "adminBooks").mockResolvedValue({ items: [book] });
+    vi.spyOn(diaryAPI, "entry").mockResolvedValue(original);
+    const update = vi.spyOn(diaryAPI, "saveEntry").mockImplementation(async (_id, input) => ({ ...original, ...input, version: (input.version ?? 0) + 1 }));
+    mountEditor("/admin/diary/entries/7");
+    const body = await screen.findByLabelText<HTMLTextAreaElement>("日记正文");
+    body.focus();
+    body.setSelectionRange(0, body.value.length);
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "首行缩进" }));
+    expect(body).toHaveValue("　　第一段\n　　第二段");
+    await act(async () => { await vi.advanceTimersByTimeAsync(950); });
+    expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: "　　第一段\n　　第二段", version: 1 }));
+    expect(screen.getByRole("status")).toHaveTextContent("已保存于");
+
+    body.setSelectionRange(0, body.value.length);
+    fireEvent.click(screen.getByRole("button", { name: "取消缩进" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(950); });
+    expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: original.body, version: 2 }));
+    expect(body).toHaveValue(original.body);
+  });
+
   it("creates once while typing continues, then saves the latest revision with PUT", async () => {
     vi.spyOn(diaryAPI, "adminBooks").mockResolvedValue({ items: [book] });
     const firstSave = deferred<DiaryEntry>();

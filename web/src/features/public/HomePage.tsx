@@ -125,7 +125,7 @@ export function HomePage() {
           <h1>{displayName}</h1>
           <p className={styles.heroHeadline}>{displayHeadline}</p>
           <div className={styles.heroIntro}>
-            <p className={`${styles.lede} ${styles.heroSummary}`} data-testid="home-profile-summary">
+            <p className={`${styles.lede} ${styles.heroSummary}${profile.summary?.trim() ? ` ${styles.proseText}` : ""}`} data-testid="home-profile-summary">
               {displaySummary}
             </p>
             <Link className={styles.heroIntroLink} to={withLocale(locale, "/bio")}>
@@ -183,7 +183,7 @@ export function HomePage() {
                   </div>
                 ) : null}
               </div>
-              <p className={styles.bodyText}>{item.description}</p>
+              <p className={`${styles.bodyText}${item.id > 0 ? ` ${styles.proseText}` : ""}`}>{item.description}</p>
             </li>
           ))}
         </ol>
@@ -203,7 +203,7 @@ export function HomePage() {
                 <div className={styles.editorialCopy}>
                   <p className={styles.previewKicker}>{copy.writing}</p>
                   <h3>{item.title}</h3>
-                  {item.summary ? <p className={styles.muted}>{item.summary}</p> : null}
+                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}>{item.summary}</p> : null}
                 </div>
                 <ArrowUpRight aria-hidden="true" size={19} />
               </Link>
@@ -239,7 +239,7 @@ export function HomePage() {
                 <div className={styles.projectCardCopy}>
                   <p className={styles.previewKicker}>{index === 0 ? design.featured : copy.projects}</p>
                   <h3>{item.title}</h3>
-                  {item.summary ? <p className={styles.muted}>{item.summary}</p> : null}
+                  {item.summary ? <p className={`${styles.muted} ${styles.proseText}`}>{item.summary}</p> : null}
                   <span className={styles.textButton}>{design.readMore}<ArrowUpRight aria-hidden="true" size={16} /></span>
                 </div>
               </Link>
@@ -432,6 +432,5 @@ function designCopy(locale: Locale) {
 }
 
 function textOrFallback(value: string | undefined, fallback: string) {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : fallback;
+  return value?.trim() ? value : fallback;
 }

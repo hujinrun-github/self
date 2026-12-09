@@ -16,6 +16,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import type { CSSProperties } from "react";
 
 import { isSafeLink, resolveRemoteImageURL } from "../../../lib/media";
+import { FIRST_LINE_INDENT } from "../../../lib/firstLineIndent";
 import { normalizeLooseImageReferences } from "./markdownTools";
 import type { RichEditorHandle, RichEditorProps } from "./richEditorTypes";
 import styles from "./RichEditor.module.css";
@@ -164,7 +165,33 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           }
           return false;
         };
-        if (action === "bold") commands.call(toggleStrongCommand.key);
+        if (action === "indent" || action === "outdent") {
+          const { state } = view;
+          const paragraphs: Array<{ pos: number; prefix: string }> = [];
+          const { from, to, empty } = state.selection;
+          state.doc.descendants((node, pos, parent) => {
+            if (node.type.name !== "paragraph" || parent !== state.doc) return;
+            const start = pos + 1, end = start + node.content.size;
+            if (!(empty ? from >= start && from <= end : start < to && end > from)) return;
+            let prefix = "", collecting = true;
+            node.forEach((child) => {
+              if (!collecting) return;
+              if (!child.isText) { collecting = false; return; }
+              const text = child.text ?? "", leading = text.match(/^\u3000*/)?.[0] ?? "";
+              prefix += leading;
+              if (leading.length < text.length) collecting = false;
+            });
+            paragraphs.push({ pos: start, prefix });
+          });
+          const transaction = closeHistory(state.tr);
+          for (const { pos, prefix } of paragraphs.reverse()) {
+            const next = action === "indent" ? FIRST_LINE_INDENT : "";
+            if (prefix === next) continue;
+            if (next) transaction.replaceWith(pos, pos + prefix.length, state.schema.text(next));
+            else transaction.delete(pos, pos + prefix.length);
+          }
+          if (transaction.docChanged) view.dispatch(transaction.scrollIntoView());
+        } else if (action === "bold") commands.call(toggleStrongCommand.key);
         else if (action === "italic") commands.call(toggleEmphasisCommand.key);
         else if (action === "strike") commands.call(toggleStrikethroughCommand.key);
         else if (action === "inlineCode") commands.call(toggleInlineCodeCommand.key);

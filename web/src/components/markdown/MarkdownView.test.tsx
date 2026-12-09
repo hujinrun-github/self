@@ -34,6 +34,19 @@ afterEach(() => {
 });
 
 describe("MarkdownView", () => {
+  it("preserves saved full-width paragraph indentation through reload and markdown rendering", () => {
+    const markdown = "\u3000\u3000第一段 **加粗**。\n\n\u3000\u3000第二段 [链接](https://example.test)。\n\n## 标题保持原样\n\n```text\n\u3000\u3000code\n```";
+    const saved = JSON.stringify({ content_md: markdown });
+    const view = renderWithApp(<MarkdownView markdown={markdown} media={{}} />);
+    view.rerender(<MarkdownView markdown={JSON.parse(saved).content_md} media={{}} />);
+    expect(Array.from(view.container.querySelectorAll("p"), (paragraph) => paragraph.textContent)).toEqual([
+      "\u3000\u3000第一段 加粗。", "\u3000\u3000第二段 链接。",
+    ]);
+    expect(screen.getByRole("heading").textContent).toBe("标题保持原样");
+    expect(view.container.querySelector("pre code")?.textContent).toBe("\u3000\u3000code\n");
+    expect(view.container.querySelector("p strong")?.textContent).toBe("加粗");
+  });
+
   it("keeps every heading target stable through StrictMode and repeated renders", () => {
     const view = renderWithApp(<StrictMode><MarkdownView
       headingIDs={["first", "second", "second-2"]}

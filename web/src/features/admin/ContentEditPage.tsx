@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, CheckCircle2, Save, Sparkles, X } from "lucide
 import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { ProseTextarea } from "../../components/ProseTextarea";
 import { APIRequestError, apiFetch } from "../../lib/api";
 import styles from "./Admin.module.css";
 import {
@@ -456,6 +457,7 @@ function ContentEditForm({ id, resource }: { id?: string; resource: string }) {
               translation={currentTranslation}
             />
             <TranslationFields
+              key={translationLocale}
               config={config}
               locale={translationLocale!}
               resource={typedResource}
@@ -681,6 +683,7 @@ function TranslationFields({
             <Field
               label="SEO 描述"
               onChange={(value) => update("seo_description", value)}
+              paragraphFormatting={false}
               textarea
               value={translation.seo_description}
             />
@@ -991,7 +994,7 @@ function WritingSummaryField({
           </button>
         </span>
       </div>
-      <textarea id={id} onChange={(event) => onChange(event.target.value)} value={value} />
+      <ProseTextarea id={id} toolbarLabel="摘要段落格式" onValueChange={onChange} value={value} />
       <p className={styles.fieldHelp}>生成内容只会填入摘要草稿，确认无误后再保存文章。</p>
     </div>
   );
@@ -1001,6 +1004,7 @@ function Field({
   help,
   label,
   onChange,
+  paragraphFormatting = true,
   required = false,
   textarea = false,
   type = "text",
@@ -1009,6 +1013,7 @@ function Field({
   help?: string;
   label: string;
   onChange: (value: string) => void;
+  paragraphFormatting?: boolean;
   required?: boolean;
   textarea?: boolean;
   type?: string;
@@ -1021,7 +1026,15 @@ function Field({
         <label htmlFor={id}>{label}</label>
         {help ? <span>{help}</span> : null}
       </div>
-      {textarea ? (
+      {textarea && paragraphFormatting ? (
+        <ProseTextarea
+          id={id}
+          toolbarLabel={`${label}段落格式`}
+          onValueChange={onChange}
+          required={required}
+          value={value}
+        />
+      ) : textarea ? (
         <textarea
           id={id}
           onChange={(event) => onChange(event.target.value)}
