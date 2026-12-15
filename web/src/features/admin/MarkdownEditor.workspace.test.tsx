@@ -17,6 +17,19 @@ function Workspace({ initial = "" }: { initial?: string }) {
 }
 
 describe("Markdown writing workspace", () => {
+  it("previews an escaped table and its outline without changing the stored source on open", async () => {
+    const initial = "\\# 清单\n\n\\| 名称 | 状态 |\n\n\\|---|---|\n\n\\| A | B |\n\n## 说明";
+    renderWithApp(<Workspace initial={initial} />);
+    const preview = screen.getByRole("region", { name: "Markdown 预览" });
+    expect(preview.querySelector("td")).toHaveTextContent("A");
+    expect(preview.querySelector("h1")).toHaveAttribute("id", "workspace-body-line-1");
+    expect(preview.querySelector("h2")).toHaveAttribute("id", "workspace-body-line-9");
+    await userEvent.click(screen.getByRole("tab", { name: "所见即所得" }));
+    const rich = await screen.findByRole("textbox", { name: "Markdown 正文（所见即所得）" });
+    expect(rich.querySelector("td")).toHaveTextContent("A");
+    expect(screen.getByTestId("document-value").textContent).toBe(initial);
+  });
+
   it("keeps a rich selection when choosing a color and renders the same style in preview", async () => {
     const instances: Editor[] = [];
     const make = Editor.make;

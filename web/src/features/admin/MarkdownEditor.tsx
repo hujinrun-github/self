@@ -14,6 +14,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { PROSE_COLORS, PROSE_HIGHLIGHTS } from "../../lib/prose";
 import { markdownProseSanitizeSchema, remarkMarkdownProse } from "../../lib/markdownProse";
+import { restoreEscapedTables } from "../../lib/markdownTables";
 import { markdownProseComponents } from "../../components/markdown/markdownProseComponents";
 
 import { EditorMediaPanel, uploadEditorImage } from "./markdown/EditorMediaPanel";
@@ -77,13 +78,16 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
   const effectiveMode = compact && mode === "split" ? "source" : mode;
   const activeModeRef = useRef<Mode>(effectiveMode);
   const stats = useMemo(() => documentStats(value), [value]);
-  const headings = useMemo(() => extractOutline(value), [value]);
-  const deferredValue = useDeferredValue(value);
-  const previewSource = useMemo(() => markdownPreviewSource(deferredValue), [deferredValue]);
+  const renderedValue = useMemo(() => restoreEscapedTables(value), [value]);
+  // Keep source line numbers for navigation even when the preview rejoins table rows.
+  const outlineSource = value.startsWith("\\#") && renderedValue.startsWith("#") ? value.slice(1) : value;
+  const headings = useMemo(() => extractOutline(outlineSource), [outlineSource]);
+  const deferredHeadings = useDeferredValue(headings);
+  const deferredMarkdown = useDeferredValue(renderedValue);
+  const previewSource = useMemo(() => markdownPreviewSource(deferredMarkdown), [deferredMarkdown]);
   const previewHeadingLines = useMemo(() => {
-    const original = extractOutline(deferredValue);
-    return new Map(extractOutline(previewSource).map((heading, index) => [heading.line, original[index]?.line ?? heading.line]));
-  }, [deferredValue, previewSource]);
+    return new Map(extractOutline(previewSource).map((heading, index) => [heading.line, deferredHeadings[index]?.line ?? heading.line]));
+  }, [deferredHeadings, previewSource]);
   const headingID = (line = 0) => `${id}-line-${previewHeadingLines.get(line) ?? line}`;
 
   useLayoutEffect(() => { latestValue.current = value; activeModeRef.current = effectiveMode; }, [value, effectiveMode]);
@@ -359,7 +363,7 @@ export function MarkdownEditor({ description, id, label, onChange, value }: Mark
           {richVisited ? <section className={styles.richPane} hidden={effectiveMode !== "rich"} aria-label="所见即所得编辑区">
             <div className={styles.paneLabel}><span>所见即所得</span><span>直接编辑正文，支持工具栏与 Markdown 快捷输入</span></div>
             <Suspense fallback={<div className={styles.loading} role="status">正在准备所见即所得编辑器…</div>}>
-              <RichEditor ref={richRef} id={`${id}-rich`} label={`${label}（所见即所得）`} value={value} onChange={changeValue} fontSize={fontSize}
+              <RichEditor ref={richRef} id={`${id}-rich`} label={`${label}（所见即所得）`} value={renderedValue} onChange={changeValue} fontSize={fontSize}
                 onImagePaste={(files) => void pasteImages(files)} onLinkShortcut={() => openInsert("link")} />
             </Suspense>
           </section> : null}

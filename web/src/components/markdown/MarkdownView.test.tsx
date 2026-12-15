@@ -34,6 +34,40 @@ afterEach(() => {
 });
 
 describe("MarkdownView", () => {
+  it("restores a table saved as separate escaped paragraphs by the visual editor", () => {
+    const markdown = [
+      "\\# Codex 技能清单",
+      "调用 \\`$tdd\\`。",
+      "\\| GitHub 地址 | 调用名 | 来源 | 分类 | 用途 | 调用示例 |",
+      "\\|---|---|---|---|---|---|",
+      "\\| \\<https\\://github.com/cursor/plugins/tree/main/pstack/skills/poteto-help> | \\`$poteto-help\\` | pstack | 入门 | 推荐技能 | \\`$poteto-help 测试\\` |",
+    ].join("\n\n");
+    const { container } = renderWithApp(<MarkdownView markdown={markdown} media={{}} />);
+    expect(container.querySelectorAll("thead th")).toHaveLength(6);
+    expect(container.querySelectorAll("tbody td")).toHaveLength(6);
+    expect(container.querySelector("h1")).toHaveTextContent("Codex 技能清单");
+    expect(container.querySelector("p code")).toHaveTextContent("$tdd");
+    expect(container.querySelector("td code")).toHaveTextContent("$poteto-help");
+    expect(container.querySelector("td a")).toHaveAttribute("href", "https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-help");
+  });
+
+  it("leaves literal pipes, code examples and normal GFM tables alone", () => {
+    const example = "\\| A | B |\n\n\\|---|---|\n\n\\| x | y |";
+    const markdown = [
+      "\\# 字面标题",
+      "\\| 此处 \\`保留反引号\\` |",
+      "```md\n" + example + "\n```",
+      "| A | B |\n| --- | --- |\n| x \\| y | `z` |",
+    ].join("\n\n");
+    const { container } = renderWithApp(<MarkdownView markdown={markdown} media={{}} />);
+    expect(container.querySelector("h1")).toBeNull();
+    expect(container).toHaveTextContent("| 此处 `保留反引号` |");
+    expect(container.querySelector("pre code")?.textContent).toBe(example + "\n");
+    expect(container.querySelectorAll("table")).toHaveLength(1);
+    expect(container.querySelector("td")).toHaveTextContent("x | y");
+    expect(container.querySelector("td code")).toHaveTextContent("z");
+  });
+
   it("renders only the restricted underline, text-color and highlight dialect", () => {
     renderWithApp(<MarkdownView markdown={'<u>下划线</u> <span data-text-color="red">**红字** <mark data-highlight="yellow">重点</mark></span>'} media={{}} />);
     expect(screen.getByText("下划线").closest("u")).toBeInTheDocument();

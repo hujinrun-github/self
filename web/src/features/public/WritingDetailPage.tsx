@@ -6,6 +6,7 @@ import { MarkdownView } from "../../components/markdown/MarkdownView";
 import { ProseText } from "../../components/ProseText";
 import type { ProseStyles } from "../../lib/prose";
 import { APIRequestError, apiFetch } from "../../lib/api";
+import { restoreEscapedTables } from "../../lib/markdownTables";
 import type { MediaMap } from "../../lib/types";
 import { usePublicPageMeta } from "./head";
 import { type Locale, coerceLocale, publicLocaleCopy, withLocale, withLocaleQuery } from "./locale";
@@ -176,7 +177,7 @@ export function WritingDetailPage() {
   );
   const tagNames = (detail?.item.tags ?? []).map((tag) => tag.name).filter((name): name is string => Boolean(name));
   const publishedDate = formatPublishedDate(detail?.item.published_at, locale);
-  const contentMarkdown = detail?.item.content_md ?? "";
+  const contentMarkdown = useMemo(() => restoreEscapedTables(detail?.item.content_md ?? ""), [detail?.item.content_md]);
   const tocItems = useMemo(() => extractTableOfContents(contentMarkdown), [contentMarkdown]);
   const { progress, activeHeadingID } = useReadingProgress(articleBodyRef, `${detailEndpoint}:${contentMarkdown}`);
   const articleContent = useMemo(() => <MarkdownView

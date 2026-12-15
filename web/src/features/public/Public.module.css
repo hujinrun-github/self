@@ -1402,16 +1402,24 @@
 }
 
 .articleBody :where(th, td) {
-  padding: 12px 16px;
+  min-width: 6em;
+  padding: 10px 8px;
   border: 1px solid var(--public-line);
   text-align: left;
+  vertical-align: top;
 }
 
 .articleBody :where(th) {
   background: var(--public-surface);
 }
 
-.articleBody :where(p, li) :where(code) {
+@media (max-width: 720px) {
+  .articleBody :where(th, td) {
+    min-width: 11em;
+  }
+}
+
+.articleBody :where(p, li, th, td) :where(code) {
   padding: 2px 5px;
   border-radius: 4px;
   background: var(--public-surface);
