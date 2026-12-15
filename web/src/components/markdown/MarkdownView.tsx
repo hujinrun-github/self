@@ -4,6 +4,7 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
 import { isSafeLink, resolveMediaURL, resolveRemoteImageURL } from "../../lib/media";
+import { restoreEscapedTables } from "../../lib/markdownTables";
 import type { MediaMap, MediaVariant } from "../../lib/types";
 import styles from "./MarkdownView.module.css";
 import { markdownProseComponents } from "./markdownProseComponents";
@@ -17,7 +18,7 @@ type MarkdownViewProps = {
 
 export function MarkdownView({ headingIDs, markdown, media }: MarkdownViewProps) {
   const { safeMarkdown, variantsByURL } = rewriteMediaReferences(
-    normalizeLooseImageReferences(markdown),
+    normalizeLooseImageReferences(restoreEscapedTables(markdown)),
     media,
   );
   const components: Components = {

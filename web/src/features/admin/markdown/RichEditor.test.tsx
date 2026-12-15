@@ -38,6 +38,30 @@ async function setup(overrides: Partial<RichEditorProps> = {}) {
 }
 
 describe("RichEditor", () => {
+  it("pastes a Markdown table as editable cells and preserves it on reload", async () => {
+    const editor = await setup({ value: "" });
+    const text = "# 技能清单\n\n| 地址 | 调用名 |\n|---|---|\n| <https://github.com/example> | `$tdd` |";
+    fireEvent.paste(editor.textbox, { clipboardData: { getData: (type: string) => type === "text/plain" ? text : "" } });
+    const saved = vi.mocked(editor.props.onChange).mock.calls.at(-1)![0];
+    expect(saved).toMatch(/^# 技能清单/);
+    expect(editor.textbox.querySelectorAll("table td")).toHaveLength(2);
+    expect(editor.textbox.querySelector("td code")).toHaveTextContent("$tdd");
+    act(() => editor.ref.current!.undo());
+    expect(editor.textbox.querySelector("table")).toBeNull();
+    editor.unmount();
+    const reloaded = await setup({ value: saved });
+    expect(reloaded.textbox.querySelector("td a")).toHaveAttribute("href", "https://github.com/example");
+    expect(reloaded.textbox.querySelector("td code")).toHaveTextContent("$tdd");
+  });
+
+  it("keeps a pasted table literal inside a code block", async () => {
+    const editor = await setup({ value: "```md\n\n```" });
+    const text = "| A | B |\n|---|---|\n| 1 | 2 |";
+    fireEvent.paste(editor.textbox, { clipboardData: { getData: (type: string) => type === "text/plain" ? text : "" } });
+    expect(editor.textbox.querySelector("pre code")?.textContent).toBe(text);
+    expect(editor.textbox.querySelector("table")).toBeNull();
+  });
+
   it("roundtrips selected underline, color and highlight with bold and paragraph indentation", async () => {
     const editor = await setup({ value: "　　重点正文" });
     act(() => editor.view().dispatch(editor.view().state.tr.setSelection(TextSelection.create(editor.view().state.doc, 3, 5))));

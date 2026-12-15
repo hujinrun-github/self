@@ -341,6 +341,23 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
         ...previous,
         attributes: { id: initial.id, role: "textbox", "aria-label": initial.label, "aria-multiline": "true", spellcheck: "false" },
         nodeViews: { ...previous.nodeViews, list_item: taskItemView },
+        handlePaste(view, event) {
+          const { $from } = view.state.selection;
+          const text = event.clipboardData?.getData("text/markdown") || event.clipboardData?.getData("text/plain");
+          if (!text?.includes("|") || !text.includes("\n")) return false;
+          if ($from.parent.type.spec.code || $from.marks().some((mark) => mark.type.spec.code)) return false;
+          let doc;
+          try {
+            doc = ctx.get(parserCtx)(normalizeLooseImageReferences(text));
+          } catch {
+            // Let ProseMirror handle unsupported clipboard content normally.
+            return false;
+          }
+          if (!doc?.children.some((node) => node.type.name === "table")) return false;
+          const transaction = closeHistory(view.state.tr).replaceSelection(new Slice(doc.content, 0, 0));
+          view.dispatch(transaction.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
+          return true;
+        },
         dispatchTransaction(this: EditorView, transaction: Transaction) {
           const previousDoc = this.state.doc;
           const backgroundParagraph = transaction.getMeta(backgroundParagraphMeta) === true;
